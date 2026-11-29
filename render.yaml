@@ -6,10 +6,16 @@ services:
   - type: web
     name: today-app-api
     runtime: node
-    plan: free
+    plan: 0.5c-512mb
     # Skip devDependencies. DB uses Node built-in node:sqlite (no native sqlite3 addon).
     buildCommand: npm ci --omit=dev
     startCommand: npm start
+    disk:
+      name: today-data
+      mountPath: /var/data
+      sizeGB: 1
     envVars:
       - key: NODE_VERSION
         value: "22"
+      - key: TODAY_DB_PATH
+        value: /var/data/today.db
