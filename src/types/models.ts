@@ -36,6 +36,8 @@ export type EventItem = {
   cost: number | null
   image_url: string
   category: EventCategory
+  /** 18 or 21 when the event is age-restricted. Empty otherwise. */
+  age_min?: 18 | 21 | null
   location: string
   address?: string | null
   source_url?: string | null

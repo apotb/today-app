@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
+import { ageRestrictionLabel } from '../lib/age'
 import { CATEGORY_OPTIONS, type EventItem } from '../types/models'
 import { buildCalendarDays, HOUR_MS } from '../lib/calendarLayout'
 import { formatTime12h } from '../lib/format'
@@ -112,7 +113,9 @@ export function EventCalendar({ events, nowMs, onSelect, onRemove }: Props) {
                   {day.hours.map((hour) => (
                     <div key={hour} className="cal-line" style={{ height: HOUR_HEIGHT }} />
                   ))}
-                  {day.blocks.map((block) => (
+                  {day.blocks.map((block) => {
+                    const ageLabel = ageRestrictionLabel(block.event.age_min)
+                    return (
                     <div
                       key={block.event.id}
                       className="cal-event"
@@ -135,7 +138,10 @@ export function EventCalendar({ events, nowMs, onSelect, onRemove }: Props) {
                           if (blockEl instanceof HTMLElement) onSelect(block.event, blockEl)
                         }}
                       >
-                        <span className="cal-event-title">{block.event.title}</span>
+                        <span className="cal-event-title">
+                          {ageLabel ? <span className="cal-age-mark">{ageLabel}</span> : null}
+                          {block.event.title}
+                        </span>
                         <span className="cal-event-meta">
                           {formatTime12h(block.event.starts_at)} · {block.event.location}
                         </span>
@@ -150,7 +156,8 @@ export function EventCalendar({ events, nowMs, onSelect, onRemove }: Props) {
                         <span aria-hidden>✕</span>
                       </button>
                     </div>
-                  ))}
+                    )
+                  })}
                   {nowMs >= day.startMs && nowMs < day.endMs ? (
                     <div className="cal-now" style={{ top: toPx(nowMs - day.startMs) }} aria-hidden />
                   ) : null}

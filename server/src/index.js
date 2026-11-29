@@ -355,8 +355,8 @@ app.post('/api/events/sync', async (req, res, next) => {
           await run(
             `INSERT INTO events (
               id, title, description, starts_at, ends_at, cost, image_url, category, location, address,
-              latitude, longitude, tags, source_url, series_key
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              latitude, longitude, tags, source_url, series_key, age_min
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               title = excluded.title,
               description = excluded.description,
@@ -371,7 +371,8 @@ app.post('/api/events/sync', async (req, res, next) => {
               longitude = excluded.longitude,
               tags = excluded.tags,
               source_url = excluded.source_url,
-              series_key = excluded.series_key`,
+              series_key = excluded.series_key,
+              age_min = excluded.age_min`,
             [
               event.id,
               event.title,
@@ -388,6 +389,7 @@ app.post('/api/events/sync', async (req, res, next) => {
               JSON.stringify(event.tags ?? []),
               event.sourceUrl ?? null,
               event.seriesKey ?? null,
+              event.ageMin ?? null,
             ],
           )
         }

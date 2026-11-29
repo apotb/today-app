@@ -28,8 +28,11 @@ export function SettingsPage() {
   const [resetting, setResetting] = useState(false)
   const cancelResetRef = useRef<HTMLButtonElement>(null)
 
+  const [showAge18, setShowAge18] = useState(existingDiscovery.showAge18)
+  const [showAge21, setShowAge21] = useState(existingDiscovery.showAge21)
+
   const saveRadius = () => {
-    saveDiscoverySettings({ radius, unit })
+    saveDiscoverySettings({ ...getStoredDiscoverySettings(), radius, unit })
     setError('')
     setConfirmation('radius')
   }
@@ -39,7 +42,15 @@ export function SettingsPage() {
     const nextRadius = convertRadius(radius, unit, next)
     setRadius(nextRadius)
     setUnit(next)
-    saveDiscoverySettings({ radius: nextRadius, unit: next })
+    saveDiscoverySettings({ ...getStoredDiscoverySettings(), radius: nextRadius, unit: next })
+    setError('')
+  }
+
+  const setAgeShown = (key: 'showAge18' | 'showAge21', shown: boolean) => {
+    const next = { ...getStoredDiscoverySettings(), [key]: shown }
+    setShowAge18(next.showAge18)
+    setShowAge21(next.showAge21)
+    saveDiscoverySettings(next)
     setError('')
   }
 
@@ -122,7 +133,7 @@ export function SettingsPage() {
           descId: 'reset-everything-desc',
           title: 'Reset everything?',
           description:
-            'This clears your interests, swipes, saved events, location, distance settings, and tutorials. The app will open like a first visit.',
+            'This clears your interests, swipes, saved events, location, distance and age-restriction settings, and tutorials. The app will open like a first visit.',
           confirm: 'Reset everything',
           pending: 'Resetting…',
           run: resetEverything,
@@ -146,27 +157,6 @@ export function SettingsPage() {
         </p>
       ) : null}
       <div className="settings-stack">
-        <section className="panel settings-panel">
-          <h2>Distance unit</h2>
-          <div className="unit-toggle" role="group" aria-label="Distance unit">
-            <button
-              type="button"
-              className={unit === 'miles' ? 'is-active' : undefined}
-              aria-pressed={unit === 'miles'}
-              onClick={() => changeUnit('miles')}
-            >
-              Miles
-            </button>
-            <button
-              type="button"
-              className={unit === 'km' ? 'is-active' : undefined}
-              aria-pressed={unit === 'km'}
-              onClick={() => changeUnit('km')}
-            >
-              Km
-            </button>
-          </div>
-        </section>
         <section className="panel settings-panel">
           <h2>Discovery radius</h2>
           <div className="radius-slider">
@@ -207,6 +197,43 @@ export function SettingsPage() {
                 Discovery radius saved.
               </p>
             ) : null}
+          </div>
+        </section>
+        <section className="panel settings-panel">
+          <h2>Distance unit</h2>
+          <div className="unit-toggle" role="group" aria-label="Distance unit">
+            <button
+              type="button"
+              className={unit === 'miles' ? 'is-active' : undefined}
+              aria-pressed={unit === 'miles'}
+              onClick={() => changeUnit('miles')}
+            >
+              Miles
+            </button>
+            <button
+              type="button"
+              className={unit === 'km' ? 'is-active' : undefined}
+              aria-pressed={unit === 'km'}
+              onClick={() => changeUnit('km')}
+            >
+              Km
+            </button>
+          </div>
+        </section>
+        <section className="panel settings-panel">
+          <h2>Age-restricted events</h2>
+          <p>Shown in the swipe deck unless you turn them off. Events you already saved stay on your calendar.</p>
+          <div className="age-switch-list">
+            <AgeSwitch
+              label="18+ events"
+              checked={showAge18}
+              onChange={(shown) => setAgeShown('showAge18', shown)}
+            />
+            <AgeSwitch
+              label="21+ events"
+              checked={showAge21}
+              onChange={(shown) => setAgeShown('showAge21', shown)}
+            />
           </div>
         </section>
         <section className="panel settings-panel">
@@ -315,5 +342,28 @@ export function SettingsPage() {
           )
         : null}
     </div>
+  )
+}
+
+function AgeSwitch({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string
+  checked: boolean
+  onChange: (shown: boolean) => void
+}) {
+  return (
+    <button
+      type="button"
+      className="age-switch"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+    >
+      <span className="age-switch-label">{label}</span>
+      <span className="age-switch-control" aria-hidden="true" />
+    </button>
   )
 }
