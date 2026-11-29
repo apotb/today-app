@@ -113,7 +113,7 @@ curl -X POST http://localhost:4000/api/attendance \
 
 | Table | Holds |
 |---|---|
-| `events` | All synced events, shared by every user: id, title, description, `starts_at`, `ends_at`, `cost` (null = price not listed), `image_url`, category, location, address, latitude, longitude, tags (JSON, including `genre:`, `subgenre:`, `time:`, and `price:` signals), `source_url`, `series_key`. |
+| `events` | All synced events, shared by every user: id, title, description, `starts_at`, `ends_at`, `cost` (null = price not listed), `image_url`, category, location, address, latitude, longitude, tags (JSON, including `genre:`, `subgenre:`, `time:`, and `price:` signals), `source_url`, `series_key`, `age_min` (18, 21, or empty when the event is not age-restricted). |
 | `user_preferences` | Categories picked at onboarding, with a weight per session. |
 | `user_questionnaire_answers` | Leftover from the removed onboarding quiz. No longer written or read. |
 | `user_tag_scores` | Per-session scores for genre, time-of-day, and price signals, updated by swipes and attendance. |

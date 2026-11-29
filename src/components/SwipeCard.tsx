@@ -4,6 +4,7 @@ import { motion, useAnimation, useMotionValue, useTransform, type PanInfo } from
 import type { EventItem } from '../types/models'
 import { formatDateTime12h, formatPrice } from '../lib/format'
 import type { ExpandOrigin } from './EventExpandPage'
+import { AgeCornerBadge } from './AgeCornerBadge'
 import { EventBadges } from './EventBadges'
 
 type IntroHint = 'right' | 'left' | 'up' | null
@@ -335,6 +336,7 @@ export function SwipeCard({
             <div className="swipe-hint swipe-hint-mobile">Swipe up for details</div>
           )
         ) : null}
+        <AgeCornerBadge ageMin={event.age_min} />
       </div>
       <div className="card-body" style={{ opacity: imageReady ? 1 : 0 }}>
         <EventBadges event={event} />

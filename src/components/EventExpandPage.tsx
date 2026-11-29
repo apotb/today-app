@@ -12,6 +12,7 @@ import { formatDateTime12h, formatPrice } from '../lib/format'
 import { useIsDesktop } from '../lib/useIsDesktop'
 import { appleCalendarUrl, googleCalendarUrl } from '../lib/calendarLinks'
 import { directionsUrl, eventPageLabel, eventPageUrl, shareEvent } from '../lib/eventActions'
+import { AgeCornerBadge } from './AgeCornerBadge'
 import { EventBadges } from './EventBadges'
 
 export type ExpandOrigin = {
@@ -560,6 +561,7 @@ export function EventExpandPage({
               </span>
             </motion.div>
           ) : null}
+          <AgeCornerBadge ageMin={event.age_min} />
         </motion.div>
         <motion.div
           className={onSwipe ? 'event-expand-body has-actions' : 'event-expand-body'}

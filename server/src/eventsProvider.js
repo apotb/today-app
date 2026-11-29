@@ -6,6 +6,7 @@ import {
   professionalizeTitle,
   ticketmasterCostFromApi,
 } from './eventPresentation.js'
+import { detectAgeMin } from './ageRestriction.js'
 import { buildTasteTags } from './taste.js'
 
 const FEED_RANGE_MS = 48 * 60 * 60 * 1000
@@ -63,6 +64,12 @@ const normalizeTicketmasterEvent = (event) => {
   const info = [event?.info, event?.pleaseNote].filter(Boolean).join(' ').trim()
   // Missing Ticketmaster prices stay null so the UI does not show them as free.
   const cost = ticketmasterCostFromApi(event)
+  // Detect on the raw title and notes. Title cleanup later strips "+" characters.
+  const ageMin = detectAgeMin({
+    title: event?.name ?? '',
+    notes: info,
+    legalAgeEnforced: event?.ageRestrictions?.legalAgeEnforced,
+  })
 
   return {
     id: `tm_${event.id ?? randomUUID()}`,
@@ -73,6 +80,7 @@ const normalizeTicketmasterEvent = (event) => {
     cost,
     imageUrl: image ?? null,
     category: mapCategory(categoryRaw),
+    ageMin,
     location: venue?.name ?? 'Local Venue',
     address: venueAddress || venue?.name || 'Local Venue',
     sourceUrl: event?.url ?? null,

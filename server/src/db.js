@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { ageMinFromText } from './ageRestriction.js'
 
 const dbPath =
   process.env.TODAY_DB_PATH?.trim() || path.join(process.cwd(), 'server', 'today.db')
@@ -77,6 +78,7 @@ const seedEvents = [
     cost: 15,
     imageUrl: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=900&q=80',
     category: 'music-nightlife',
+    ageMin: 21,
     location: 'Blue Room Club',
     address: '22 Main St, Downtown',
   },
@@ -99,6 +101,7 @@ const seedEvents = [
     cost: 22,
     imageUrl: 'https://images.unsplash.com/photo-1518998053901-5348d3961a04?w=900&q=80',
     category: 'arts-culture',
+    ageMin: 18,
     location: 'City Museum',
     address: '15 Museum Ave, Arts Quarter',
   },
@@ -156,6 +159,7 @@ export const initDb = async () => {
   await ensureColumn('events', 'tags', 'TEXT')
   await ensureColumn('events', 'source_url', 'TEXT')
   await ensureColumn('events', 'series_key', 'TEXT')
+  await ensureColumn('events', 'age_min', 'INTEGER')
 
   await run(`
     CREATE TABLE IF NOT EXISTS user_tag_scores (
@@ -243,8 +247,9 @@ export const initDb = async () => {
     for (const event of seedEvents) {
       await run(
         `INSERT INTO events (
-          id, title, description, starts_at, ends_at, cost, image_url, category, location, address
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          id, title, description, starts_at, ends_at, cost, image_url, category, location, address,
+          age_min
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           event.id,
           event.title,
@@ -256,9 +261,28 @@ export const initDb = async () => {
           event.category,
           event.location,
           event.address ?? event.location,
+          event.ageMin ?? null,
         ],
       )
     }
+  }
+
+  // Ticketmaster's yes/no flag is not stored, so this only recovers 18+ and 21+
+  // wording already saved on the event. The flag is applied on the next sync.
+  const unlabeled = await all(`SELECT id, title, description FROM events WHERE age_min IS NULL`)
+  for (const row of unlabeled) {
+    const ageMin = ageMinFromText(`${row.title ?? ''} ${row.description ?? ''}`)
+    if (ageMin == null) continue
+    await run(`UPDATE events SET age_min = ? WHERE id = ? AND age_min IS NULL`, [ageMin, row.id])
+  }
+
+  // A door fee written as "under 21 + $3" used to match the 21+ pattern.
+  const labeled = await all(`SELECT id, title, description FROM events WHERE age_min IS NOT NULL`)
+  for (const row of labeled) {
+    const text = `${row.title ?? ''} ${row.description ?? ''}`
+    if (ageMinFromText(text) != null) continue
+    if (!/\b(?:18|21)\s+\+\s*\$/i.test(text)) continue
+    await run(`UPDATE events SET age_min = NULL WHERE id = ?`, [row.id])
   }
 }
 

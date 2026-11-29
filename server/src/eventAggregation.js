@@ -211,6 +211,7 @@ export function aggregateAndDedupeEvents(rawEvents) {
       cost: e.cost,
       imageUrl,
       category: e.category,
+      ageMin: e.ageMin === 18 || e.ageMin === 21 ? e.ageMin : null,
       location: e.location,
       address: e.address ?? e.location,
       latitude: e.latitude ?? null,

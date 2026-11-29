@@ -11,6 +11,7 @@ import { useIsDesktop } from '../lib/useIsDesktop'
 import {
   getStoredDiscoverySettings,
   onDiscoverySettingsChanged,
+  passesAgeFilter,
 } from '../lib/discoverySettings'
 import { TUTORIAL_SWIPE_KEY } from '../lib/onboardingStorage'
 import { VibeChips } from '../components/VibeChips'
@@ -35,6 +36,8 @@ export function HomePage({ active }: { active: boolean }) {
   const [cardConcealed, setCardConcealed] = useState(false)
   const deckRef = useRef<HTMLDivElement>(null)
   const [vibes, setVibes] = useState<VibeId[]>(getStoredVibes)
+  const [showAge18, setShowAge18] = useState(() => getStoredDiscoverySettings().showAge18)
+  const [showAge21, setShowAge21] = useState(() => getStoredDiscoverySettings().showAge21)
   // "Tonight" is judged against the time the feed was loaded.
   const [loadedAtMs, setLoadedAtMs] = useState(() => Date.now())
   // The most recent swipe and the cards it took off the deck, so it can be undone.
@@ -90,7 +93,22 @@ export function HomePage({ active }: { active: boolean }) {
     void loadEvents()
   }, [loadEvents])
 
-  useEffect(() => onDiscoverySettingsChanged(() => void loadEvents()), [loadEvents])
+  useEffect(() => {
+    const radiusKey = () => {
+      const settings = getStoredDiscoverySettings()
+      return `${settings.radius}:${settings.unit}`
+    }
+    let lastRadiusKey = radiusKey()
+    return onDiscoverySettingsChanged(() => {
+      const next = getStoredDiscoverySettings()
+      setShowAge18(next.showAge18)
+      setShowAge21(next.showAge21)
+      const key = `${next.radius}:${next.unit}`
+      if (key === lastRadiusKey) return
+      lastRadiusKey = key
+      void loadEvents()
+    })
+  }, [loadEvents])
 
   useEffect(() => {
     const onRefresh = () => void loadEvents()
@@ -98,10 +116,14 @@ export function HomePage({ active }: { active: boolean }) {
     return () => window.removeEventListener(FEED_REFRESH_EVENT, onRefresh)
   }, [loadEvents])
 
-  const visibleEvents = useMemo(
-    () => filterByVibes(events, vibes, loadedAtMs),
-    [events, vibes, loadedAtMs],
+  const toDeck = useCallback(
+    (list: EventItem[]) =>
+      filterByVibes(list, vibes, loadedAtMs).filter((event) =>
+        passesAgeFilter(event.age_min, { showAge18, showAge21 }),
+      ),
+    [vibes, loadedAtMs, showAge18, showAge21],
   )
+  const visibleEvents = useMemo(() => toDeck(events), [events, toDeck])
   const current = visibleEvents[0]
 
   const changeVibes = (next: VibeId[]) => {
@@ -179,7 +201,7 @@ export function HomePage({ active }: { active: boolean }) {
     setLastSwipe({ action, removed })
     // The card now on screen stays there. The refreshed ranking only reorders the
     // cards behind it, so the one that just appeared doesn't get swapped out.
-    const nextVisible = filterByVibes(nextEvents, vibes, loadedAtMs)[0]
+    const nextVisible = toDeck(nextEvents)[0]
     void rerankRemaining(nextVisible ? [nextVisible] : null)
   }
 

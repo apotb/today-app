@@ -3,6 +3,10 @@ export type DistanceUnit = 'miles' | 'km'
 export type DiscoverySettings = {
   radius: number
   unit: DistanceUnit
+  /** When false, 18+ events are left out of the swipe deck. Saved events stay. */
+  showAge18: boolean
+  /** When false, 21+ events are left out of the swipe deck. Saved events stay. */
+  showAge21: boolean
 }
 
 const DISCOVERY_SETTINGS_KEY = 'today.discovery.settings'
@@ -29,6 +33,21 @@ export const convertRadius = (radius: number, from: DistanceUnit, to: DistanceUn
 const defaults: DiscoverySettings = {
   radius: 25,
   unit: 'miles',
+  showAge18: true,
+  showAge21: true,
+}
+
+const readShown = (value: unknown, fallback: boolean) =>
+  typeof value === 'boolean' ? value : fallback
+
+/** 18+ and 21+ are independent. Anything else stays in the deck. */
+export const passesAgeFilter = (
+  ageMin: number | null | undefined,
+  settings: Pick<DiscoverySettings, 'showAge18' | 'showAge21'>,
+) => {
+  if (ageMin === 18) return settings.showAge18
+  if (ageMin === 21) return settings.showAge21
+  return true
 }
 
 export const getStoredDiscoverySettings = (): DiscoverySettings => {
@@ -42,7 +61,12 @@ export const getStoredDiscoverySettings = (): DiscoverySettings => {
       typeof parsed.radius === 'number' && Number.isFinite(parsed.radius) && parsed.radius >= 0
         ? clampRadius(parsed.radius, unit)
         : defaults.radius
-    return { radius, unit }
+    return {
+      radius,
+      unit,
+      showAge18: readShown(parsed.showAge18, defaults.showAge18),
+      showAge21: readShown(parsed.showAge21, defaults.showAge21),
+    }
   } catch {
     return defaults
   }
