@@ -255,19 +255,17 @@ export function SettingsPage() {
         >
           Reset account
         </button>
-        {import.meta.env.DEV ? (
-          <button
-            type="button"
-            className="btn btn-danger"
-            disabled={confirmingReset !== null || resetting}
-            onClick={() => {
-              setError('')
-              setConfirmingReset('everything')
-            }}
-          >
-            DEV: Reset Everything
-          </button>
-        ) : null}
+        <button
+          type="button"
+          className="btn btn-danger"
+          disabled={confirmingReset !== null || resetting}
+          onClick={() => {
+            setError('')
+            setConfirmingReset('everything')
+          }}
+        >
+          DEV: Reset Everything
+        </button>
       </div>
       {confirmingReset
         ? createPortal(
