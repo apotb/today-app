@@ -1,0 +1,16 @@
+---
+description: When the user says ship, open a pull request, merge it, return to main, and delete the branch
+alwaysApply: true
+---
+
+# Ship
+
+When the user says **ship**, that single word is the whole request. Do every step below without asking them to restate it.
+
+1. If the work is on `main`, create a feature branch first. Never commit directly to `main`.
+2. If anything is uncommitted, commit it using this repo's commit conventions.
+3. Push the branch and open a pull request.
+4. Wait for required checks, then merge the pull request.
+5. Check out `main`, pull, and delete the feature branch locally and on the remote.
+
+Follow the existing commit and pull request conventions. If checks fail or branch protection blocks the merge, stop and say what blocked it.
