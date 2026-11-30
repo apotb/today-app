@@ -79,5 +79,16 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>GIDClientID</key>
+	<string>224344201005-dfj2df13rrba73t0e6enl442tp8l39qr.apps.googleusercontent.com</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.224344201005-dfj2df13rrba73t0e6enl442tp8l39qr</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

@@ -225,6 +225,60 @@ export const initDb = async () => {
     )
   `)
 
+  // Accounts. Guest rows keep using session_id; a signed-in user's id is stored there too.
+  await run(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      display_name TEXT,
+      email TEXT,
+      phone TEXT,
+      created_at TEXT NOT NULL
+    )
+  `)
+
+  await run(`
+    CREATE TABLE IF NOT EXISTS auth_identities (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      provider_subject TEXT NOT NULL,
+      email TEXT,
+      phone TEXT,
+      created_at TEXT NOT NULL,
+      UNIQUE(provider, provider_subject)
+    )
+  `)
+
+  await run(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )
+  `)
+
+  await run(`
+    CREATE TABLE IF NOT EXISTS auth_challenges (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      channel TEXT NOT NULL,
+      destination TEXT NOT NULL,
+      code_hash TEXT,
+      link_hash TEXT,
+      user_id TEXT,
+      expires_at TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    )
+  `)
+
+  await ensureColumn('auth_challenges', 'user_id', 'TEXT')
+  await run(
+    `CREATE INDEX IF NOT EXISTS auth_challenges_destination ON auth_challenges(channel, destination)`,
+  )
+  await run(`CREATE INDEX IF NOT EXISTS auth_challenges_link ON auth_challenges(link_hash)`)
+
   // Sample events are recreated on every start so their times stay relative to "now".
   // Remove the old copies (and any swipes on them) before re-seeding below.
   const seedEventFilter = `SELECT id FROM events WHERE id LIKE 'seed-%'`

@@ -1609,6 +1609,103 @@ a {
   padding: 10px 12px;
 }
 
+.signin-dialog {
+  width: min(400px, 100%);
+  max-height: min(90dvh, 720px);
+  overflow-y: auto;
+}
+
+.signin-lead {
+  color: #506080;
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
+.signin-dialog > .signin-lead {
+  margin: 0 0 16px;
+}
+
+.signin-dialog .error {
+  margin: 0 0 12px;
+  color: #ac1d38;
+}
+
+.signin-methods,
+.signin-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.signin-methods .btn,
+.signin-form .input {
+  width: 100%;
+}
+
+.signin-form label {
+  font-weight: 650;
+  color: #10213f;
+}
+
+.signin-google {
+  min-height: 40px;
+  display: flex;
+  justify-content: center;
+}
+
+.signin-provider {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: min(320px, 100%);
+  height: 40px;
+  margin-inline: auto;
+  padding: 0 12px;
+  border: 1px solid #dadce0;
+  border-radius: 4px;
+  background: #fff;
+  color: #3c4043;
+  font-family: 'Google Sans', arial, sans-serif;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0.25px;
+  line-height: normal;
+  cursor: pointer;
+}
+
+.signin-provider:hover:not(:disabled) {
+  background: #f8f9fa;
+}
+
+.signin-provider:focus-visible {
+  outline: 2px solid #1a73e8;
+  outline-offset: 1px;
+}
+
+.signin-provider:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.signin-provider svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-right: 8px;
+}
+
+.signin-provider span {
+  flex: 1;
+  text-align: center;
+}
+
+.signin-connected {
+  margin: 0 0 4px;
+  padding-left: 18px;
+  color: #334261;
+}
+
 .unit-toggle {
   display: inline-flex;
   padding: 3px;

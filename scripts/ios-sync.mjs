@@ -10,6 +10,9 @@ function lanHost() {
   return null
 }
 
+const patch = spawnSync('node', ['scripts/patch-apple-sign-in.mjs'], { stdio: 'inherit' })
+if (patch.status !== 0) process.exit(patch.status ?? 1)
+
 const host = lanHost()
 const apiBase = process.env.VITE_API_BASE ?? (host ? `http://${host}:4000/api` : '')
 if (!apiBase) {

@@ -3,6 +3,7 @@ import express from 'express'
 import cors from 'cors'
 import { z } from 'zod'
 import { all, get, initDb, run } from './db.js'
+import { actingId, HttpError, mountAuth } from './auth.js'
 import { fetchExternalEvents } from './eventsProvider.js'
 import { CATEGORY_TAGS } from './categoryTags.js'
 import { haversineMiles, toMiles } from './geo.js'
@@ -18,8 +19,11 @@ import {
 const app = express()
 const port = Number(process.env.PORT) || 4000
 
+// Render (and other hosts) sit behind one proxy. req.ip is used to rate-limit sign-in codes.
+app.set('trust proxy', 1)
 app.use(cors())
 app.use(express.json())
+mountAuth(app)
 
 // The iOS release app fetches the API through URLSession. Without this, a GET
 // discover response can be stored and replayed, which keeps showing the sample
@@ -182,7 +186,7 @@ app.get('/api/debug/providers', (_req, res) => {
 
 app.get('/api/preferences/:sessionId', async (req, res, next) => {
   try {
-    const { sessionId } = req.params
+    const sessionId = await actingId(req, req.params.sessionId)
     const prefs = await all(
       `SELECT category, weight FROM user_preferences WHERE session_id = ? ORDER BY weight DESC`,
       [sessionId],
@@ -196,7 +200,8 @@ app.get('/api/preferences/:sessionId', async (req, res, next) => {
 app.post('/api/preferences', async (req, res, next) => {
   try {
     const parsed = preferenceSchema.parse(req.body)
-    await run('DELETE FROM user_preferences WHERE session_id = ?', [parsed.sessionId])
+    const sessionId = await actingId(req, parsed.sessionId)
+    await run('DELETE FROM user_preferences WHERE session_id = ?', [sessionId])
     const n = parsed.categories.length
     for (let i = 0; i < n; i += 1) {
       const category = parsed.categories[i]
@@ -204,7 +209,7 @@ app.post('/api/preferences', async (req, res, next) => {
       await run(
         `INSERT INTO user_preferences (session_id, category, weight, updated_at)
          VALUES (?, ?, ?, CURRENT_TIMESTAMP)`,
-        [parsed.sessionId, category, weight],
+        [sessionId, category, weight],
       )
     }
     res.status(201).json({ success: true })
@@ -216,7 +221,7 @@ app.post('/api/preferences', async (req, res, next) => {
 app.post('/api/account/reset', async (req, res, next) => {
   try {
     const parsed = resetAccountSchema.parse(req.body)
-    const { sessionId } = parsed
+    const sessionId = await actingId(req, parsed.sessionId)
     await run('DELETE FROM user_preferences WHERE session_id = ?', [sessionId])
     await run('DELETE FROM user_interactions WHERE session_id = ?', [sessionId])
     await run('DELETE FROM user_event_attendance WHERE session_id = ?', [sessionId])
@@ -231,14 +236,15 @@ app.post('/api/account/reset', async (req, res, next) => {
 app.post('/api/attendance', async (req, res, next) => {
   try {
     const parsed = attendanceSchema.parse(req.body)
+    const sessionId = await actingId(req, parsed.sessionId)
     const existing = await get(
       `SELECT status FROM user_event_attendance WHERE session_id = ? AND event_id = ?`,
-      [parsed.sessionId, parsed.eventId],
+      [sessionId, parsed.eventId],
     )
     if (existing?.status !== parsed.status) {
       const event = await get('SELECT tags FROM events WHERE id = ?', [parsed.eventId])
       const delta = attendanceTasteDelta(parsed.status) - attendanceTasteDelta(existing?.status)
-      await adjustTasteScores(parsed.sessionId, parseTags(event?.tags), delta)
+      await adjustTasteScores(sessionId, parseTags(event?.tags), delta)
     }
     await run(
       `INSERT INTO user_event_attendance (session_id, event_id, status, updated_at)
@@ -246,13 +252,13 @@ app.post('/api/attendance', async (req, res, next) => {
        ON CONFLICT(session_id, event_id) DO UPDATE SET
          status = excluded.status,
          updated_at = CURRENT_TIMESTAMP`,
-      [parsed.sessionId, parsed.eventId, parsed.status],
+      [sessionId, parsed.eventId, parsed.status],
     )
     if (parsed.status === 'attended') {
       await run(
         `INSERT OR IGNORE INTO user_interactions (session_id, event_id, action)
          VALUES (?, ?, 'attended')`,
-        [parsed.sessionId, parsed.eventId],
+        [sessionId, parsed.eventId],
       )
     }
     res.status(201).json({ success: true })
@@ -264,18 +270,15 @@ app.post('/api/attendance', async (req, res, next) => {
 app.post('/api/interactions', async (req, res, next) => {
   try {
     const parsed = interactionSchema.parse(req.body)
+    const sessionId = await actingId(req, parsed.sessionId)
     const result = await run(
       `INSERT OR IGNORE INTO user_interactions (session_id, event_id, action)
        VALUES (?, ?, ?)`,
-      [parsed.sessionId, parsed.eventId, parsed.action],
+      [sessionId, parsed.eventId, parsed.action],
     )
     if (result.changes > 0) {
       const event = await get('SELECT tags FROM events WHERE id = ?', [parsed.eventId])
-      await adjustTasteScores(
-        parsed.sessionId,
-        parseTags(event?.tags),
-        swipeTasteDelta(parsed.action),
-      )
+      await adjustTasteScores(sessionId, parseTags(event?.tags), swipeTasteDelta(parsed.action))
     }
     res.status(201).json({ success: true })
   } catch (error) {
@@ -287,17 +290,14 @@ app.post('/api/interactions', async (req, res, next) => {
 app.post('/api/interactions/undo', async (req, res, next) => {
   try {
     const parsed = interactionSchema.parse(req.body)
+    const sessionId = await actingId(req, parsed.sessionId)
     const result = await run(
       `DELETE FROM user_interactions WHERE session_id = ? AND event_id = ? AND action = ?`,
-      [parsed.sessionId, parsed.eventId, parsed.action],
+      [sessionId, parsed.eventId, parsed.action],
     )
     if (result.changes > 0) {
       const event = await get('SELECT tags FROM events WHERE id = ?', [parsed.eventId])
-      await adjustTasteScores(
-        parsed.sessionId,
-        parseTags(event?.tags),
-        -swipeTasteDelta(parsed.action),
-      )
+      await adjustTasteScores(sessionId, parseTags(event?.tags), -swipeTasteDelta(parsed.action))
     }
     res.json({ success: true, removed: result.changes })
   } catch (error) {
@@ -426,11 +426,7 @@ app.post('/api/events/sync', async (req, res, next) => {
 
 app.get('/api/events/discover', async (req, res, next) => {
   try {
-    const sessionId = `${req.query.sessionId ?? ''}`.trim()
-    if (!sessionId) {
-      res.status(400).json({ message: 'sessionId is required' })
-      return
-    }
+    const sessionId = await actingId(req, req.query.sessionId)
 
     const parseNumber = (v) => {
       if (v == null || v === '') return null
@@ -613,11 +609,7 @@ app.get('/api/events/:eventId', async (req, res, next) => {
 
 app.get('/api/my-events', async (req, res, next) => {
   try {
-    const sessionId = `${req.query.sessionId ?? ''}`.trim()
-    if (!sessionId) {
-      res.status(400).json({ message: 'sessionId is required' })
-      return
-    }
+    const sessionId = await actingId(req, req.query.sessionId)
     const { from, to } = getMyEventsFetchWindow()
     // One query: saved events plus this user's attendance status (previously one extra
     // query per event).
@@ -645,6 +637,10 @@ app.get('/api/my-events', async (req, res, next) => {
 app.use((error, _req, res, _next) => {
   if (error instanceof z.ZodError) {
     res.status(400).json({ message: 'Validation error', issues: error.issues })
+    return
+  }
+  if (error instanceof HttpError) {
+    res.status(error.status).json({ message: error.message })
     return
   }
   console.error(error)

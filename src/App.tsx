@@ -1,7 +1,8 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { OnboardingPage } from './pages/OnboardingPage'
-import { getSessionId } from './lib/session'
+import { EmailLinkPage } from './pages/EmailLinkPage'
+import { getAuthToken, getSessionId, setAuthToken } from './lib/session'
 import { api } from './api/client'
 import { useEffect, useState } from 'react'
 
@@ -19,13 +20,20 @@ function App() {
   useEffect(() => {
     let cancelled = false
     const run = async () => {
+      const hadToken = Boolean(getAuthToken())
       try {
         const response = await api.getPreferences(getSessionId())
         if (cancelled) return
         setNeedsOnboarding(response.preferences.length === 0)
         setStatus('ready')
-      } catch {
-        if (!cancelled) setStatus('error')
+      } catch (error) {
+        if (cancelled) return
+        if (hadToken && error instanceof Error && error.message === 'Sign in again.') {
+          setAuthToken(null)
+          setAttempt((n) => n + 1)
+          return
+        }
+        setStatus('error')
       }
     }
     void run()
@@ -56,6 +64,15 @@ function App() {
 
   return (
     <Routes>
+      <Route path="/auth/email" element={<EmailLinkPage />} />
+      <Route
+        path="/auth/apple"
+        element={
+          <div className="center-page">
+            <p className="status">You can close this window and return to Today.</p>
+          </div>
+        }
+      />
       <Route
         path="/onboarding"
         element={
