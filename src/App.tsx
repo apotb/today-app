@@ -51,16 +51,7 @@ function App() {
   }
 
   if (status === 'loading') {
-    return (
-      <p className="status">
-        Loading Today...
-        <br />
-        <span className="loading-hint">
-          If this takes more than a minute, your API may be waking up (free Render) or blocked by a privacy extension—try
-          opening your API <code>/api/health</code> in a new tab first.
-        </span>
-      </p>
-    )
+    return null
   }
 
   return (

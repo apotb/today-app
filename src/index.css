@@ -2130,15 +2130,6 @@ button.card-details-btn:hover {
   text-align: center;
 }
 
-.loading-hint {
-  display: block;
-  margin-top: 12px;
-  font-size: 0.88rem;
-  font-weight: 400;
-  line-height: 1.45;
-  max-width: 32rem;
-}
-
 @media (max-width: 760px) {
   .attendance-actions {
     flex-direction: column;
