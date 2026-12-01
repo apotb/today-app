@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli'
 
 const config: CapacitorConfig = {
-  appId: 'com.apotb.today',
+  appId: 'com.wdul.today',
   appName: 'Today',
   webDir: 'dist',
   backgroundColor: '#f2f8f2',
