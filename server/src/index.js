@@ -6,6 +6,7 @@ import { all, get, initDb, run } from './db.js'
 import { fetchExternalEvents } from './eventsProvider.js'
 import { CATEGORY_TAGS } from './categoryTags.js'
 import { haversineMiles, toMiles } from './geo.js'
+import { findVanishedEventIds } from './vanishedEvents.js'
 import { buildEventIcs } from './calendarIcs.js'
 import {
   adjustTasteScores,
@@ -343,11 +344,12 @@ app.post('/api/events/sync', async (req, res, next) => {
         return
       }
       pending = (async () => {
-        const fetchedEvents = await fetchExternalEvents({
+        const { events: fetchedEvents, ticketmasterComplete } = await fetchExternalEvents({
           location,
           radius,
           unit,
         })
+        const searchedFrom = new Date()
         // Shared events table: never wipe other users' events here. Upsert this area's
         // events and only prune ones that have already ended and nobody saved.
         await pruneEndedEvents()
@@ -355,8 +357,8 @@ app.post('/api/events/sync', async (req, res, next) => {
           await run(
             `INSERT INTO events (
               id, title, description, starts_at, ends_at, cost, image_url, category, location, address,
-              latitude, longitude, tags, source_url, series_key, age_min
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              latitude, longitude, tags, source_url, series_key, age_min, provider
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               title = excluded.title,
               description = excluded.description,
@@ -372,7 +374,8 @@ app.post('/api/events/sync', async (req, res, next) => {
               tags = excluded.tags,
               source_url = excluded.source_url,
               series_key = excluded.series_key,
-              age_min = excluded.age_min`,
+              age_min = excluded.age_min,
+              provider = excluded.provider`,
             [
               event.id,
               event.title,
@@ -390,8 +393,32 @@ app.post('/api/events/sync', async (req, res, next) => {
               event.sourceUrl ?? null,
               event.seriesKey ?? null,
               event.ageMin ?? null,
+              event.provider ?? 'ticketmaster',
             ],
           )
+        }
+        // Remove saved Ticketmaster events in this area that Ticketmaster no longer lists
+        // (cancelled, or an "if necessary" game that wasn't needed). Only after a complete
+        // answer, only inside the searched window, and never events someone swiped on or
+        // marked attendance for (same rule as pruneEndedEvents).
+        if (ticketmasterComplete) {
+          const windowStart = new Date(searchedFrom.getTime() + 5 * 60 * 1000).toISOString()
+          const windowEnd = new Date(searchedFrom.getTime() + 47 * 60 * 60 * 1000).toISOString()
+          const saved = await all(
+            `SELECT id, latitude, longitude FROM events
+             WHERE id LIKE 'evt_%'
+               AND (provider = 'ticketmaster' OR provider IS NULL)
+               AND starts_at BETWEEN ? AND ?
+               AND id NOT IN (SELECT event_id FROM user_interactions)
+               AND id NOT IN (SELECT event_id FROM user_event_attendance)`,
+            [windowStart, windowEnd],
+          )
+          const vanished = findVanishedEventIds(
+            saved,
+            fetchedEvents.map((event) => event.id),
+            { latitude: location.latitude, longitude: location.longitude, radiusMiles: toMiles(radius, unit) },
+          )
+          for (const id of vanished) await run('DELETE FROM events WHERE id = ?', [id])
         }
         // Providers swallow their own errors and return [], so an empty result might be a
         // failure. Only remember the sync when it actually returned events.
