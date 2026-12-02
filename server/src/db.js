@@ -160,6 +160,9 @@ export const initDb = async () => {
   await ensureColumn('events', 'source_url', 'TEXT')
   await ensureColumn('events', 'series_key', 'TEXT')
   await ensureColumn('events', 'age_min', 'INTEGER')
+  // Which source an event came from ('ticketmaster' for now), so a sync only removes
+  // events from the source it just asked. Rows saved before this column are Ticketmaster's.
+  await ensureColumn('events', 'provider', 'TEXT')
 
   await run(`
     CREATE TABLE IF NOT EXISTS user_tag_scores (
