@@ -46,7 +46,17 @@ const mapCategory = (raw = '') => {
   return 'social-meetups'
 }
 
-const normalizeTicketmasterEvent = (event) => {
+/**
+ * Ticketmaster keeps cancelled and postponed events in search results, with a status.
+ * ("canceled" is Ticketmaster's spelling; accept both.) Rescheduled events carry their
+ * new date, so they stay.
+ */
+const NOT_HAPPENING = new Set(['canceled', 'cancelled', 'postponed'])
+export const isTicketmasterEventOff = (event) =>
+  NOT_HAPPENING.has(String(event?.dates?.status?.code ?? '').toLowerCase())
+
+export const normalizeTicketmasterEvent = (event) => {
+  if (isTicketmasterEventOff(event)) return null
   const start = ticketmasterStartIso(event)
   if (!start) return null
   const venue = event?._embedded?.venues?.[0]
@@ -115,10 +125,15 @@ const uniqEvents = (events) => {
   return out
 }
 
+/**
+ * Returns { events, complete }. `complete` is true only when Ticketmaster answered and
+ * every matching event fit in this one page, so an event missing from `events` really
+ * is no longer listed (cancelled, moved, or an "if necessary" game that wasn't needed).
+ */
 const fetchTicketmasterEvents = async (location = {}, radius = 25, unit = 'miles') => {
   const key = process.env.TICKETMASTER_API_KEY
   if (!key) {
-    return []
+    return { events: [], complete: false }
   }
 
   const hasCoords =
@@ -126,7 +141,7 @@ const fetchTicketmasterEvents = async (location = {}, radius = 25, unit = 'miles
     location.longitude != null &&
     Number.isFinite(Number(location.latitude)) &&
     Number.isFinite(Number(location.longitude))
-  if (!hasCoords) return []
+  if (!hasCoords) return { events: [], complete: false }
 
   const now = new Date()
   const end = new Date(Date.now() + FEED_RANGE_MS)
@@ -148,18 +163,22 @@ const fetchTicketmasterEvents = async (location = {}, radius = 25, unit = 'miles
       `https://app.ticketmaster.com/discovery/v2/events.json?${params.toString()}`,
     )
     if (!response.ok) {
-      return []
+      return { events: [], complete: false }
     }
     const body = await response.json()
-    const events = (body?._embedded?.events ?? [])
-      .map(normalizeTicketmasterEvent)
-      .filter(Boolean)
-    return events
+    const raw = body?._embedded?.events ?? []
+    const total = Number(body?.page?.totalElements)
+    const events = raw.map(normalizeTicketmasterEvent).filter(Boolean)
+    return { events, complete: Number.isFinite(total) && total <= raw.length }
   } catch {
-    return []
+    return { events: [], complete: false }
   }
 }
 
+/**
+ * Returns { events, ticketmasterComplete }. See fetchTicketmasterEvents for what
+ * "complete" means; the sync only removes vanished events after a complete answer.
+ */
 export const fetchExternalEvents = async (options = {}) => {
   const { radius = 25, unit = 'miles' } = options
   const { location = {} } = options
@@ -170,17 +189,16 @@ export const fetchExternalEvents = async (options = {}) => {
     Number.isFinite(Number(location.latitude)) &&
     Number.isFinite(Number(location.longitude))
   if (!hasCoords) {
-    return []
+    return { events: [], ticketmasterComplete: false }
   }
 
   // Ticketmaster is currently the only source. Add new providers here; results are
   // merged and deduplicated across sources by aggregateAndDedupeEvents.
   const ticketmaster = await fetchTicketmasterEvents(location, radius, unit)
 
-  let merged = uniqEvents([...ticketmaster])
-  if (merged.length === 0) {
-    return []
+  const merged = uniqEvents([...ticketmaster.events])
+  return {
+    events: merged.length ? aggregateAndDedupeEvents(merged) : [],
+    ticketmasterComplete: ticketmaster.complete,
   }
-
-  return aggregateAndDedupeEvents(merged)
 }
