@@ -432,9 +432,14 @@ app.post('/api/events/sync', async (req, res, next) => {
         return fetchedEvents.length
       })()
       inFlightSyncs.set(areaKey, pending)
-      pending.finally(() => {
+      // Clean up on success and on failure. Using .finally() here would create a second
+      // promise that rejects with nobody handling it, and Node exits on an unhandled
+      // rejection, so one failed sync would take the whole API down. The error itself
+      // still reaches every caller through `await pending` below.
+      const clearInFlight = () => {
         if (inFlightSyncs.get(areaKey) === pending) inFlightSyncs.delete(areaKey)
-      })
+      }
+      pending.then(clearInFlight, clearInFlight)
     }
 
     const imported = await pending
