@@ -39,10 +39,16 @@ export function SettingsPage() {
 
   const changeUnit = (next: DistanceUnit) => {
     if (next === unit) return
-    const nextRadius = convertRadius(radius, unit, next)
-    setRadius(nextRadius)
+    // The unit saves right away, but the radius only saves with "Save radius". Convert
+    // the saved radius for storage and the slider's (maybe unsaved) value for display.
+    const saved = getStoredDiscoverySettings()
+    saveDiscoverySettings({
+      ...saved,
+      radius: convertRadius(saved.radius, saved.unit, next),
+      unit: next,
+    })
+    setRadius(convertRadius(radius, unit, next))
     setUnit(next)
-    saveDiscoverySettings({ ...getStoredDiscoverySettings(), radius: nextRadius, unit: next })
     setError('')
   }
 
