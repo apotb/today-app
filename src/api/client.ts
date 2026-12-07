@@ -124,4 +124,8 @@ export const api = {
 
   getMyEvents: (sessionId: string) =>
     request<{ events: EventItem[] }>(`/my-events?sessionId=${encodeURIComponent(sessionId)}`),
+
+  /** Saved events that ended in the last 14 days, newest first. */
+  getPastEvents: (sessionId: string) =>
+    request<{ events: EventItem[] }>(`/my-events/past?sessionId=${encodeURIComponent(sessionId)}`),
 }

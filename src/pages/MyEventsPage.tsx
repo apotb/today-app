@@ -3,9 +3,12 @@ import { api } from '../api/client'
 import { EventCalendar } from '../components/EventCalendar'
 import { EventExpandPage, type ExpandOrigin } from '../components/EventExpandPage'
 import { CALENDAR_WINDOW_MS, eventEndMs } from '../lib/calendarLayout'
+import { formatDateTime12h } from '../lib/format'
 import { getSessionId } from '../lib/session'
 import type { EventItem } from '../types/models'
 import { maybeNotifyUpcoming } from '../lib/notifications'
+
+type Attendance = 'attended' | 'missed'
 
 export function MyEventsPage({ active }: { active: boolean }) {
   const [events, setEvents] = useState<EventItem[]>([])
@@ -19,6 +22,20 @@ export function MyEventsPage({ active }: { active: boolean }) {
   const [ready, setReady] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
   const readyRef = useRef(false)
+  const [view, setView] = useState<'upcoming' | 'past'>('upcoming')
+  /** Saved events that already ended, newest first. Null until the first load. */
+  const [past, setPast] = useState<EventItem[] | null>(null)
+  const [pastError, setPastError] = useState('')
+
+  const refreshPast = useCallback(async () => {
+    try {
+      const response = await api.getPastEvents(getSessionId())
+      setPast(response.events)
+      setPastError('')
+    } catch (e) {
+      setPastError(e instanceof Error ? e.message : 'Failed to load past events.')
+    }
+  }, [])
 
   const refreshEvents = useCallback(async (silent = false) => {
     const quiet = silent && readyRef.current
@@ -26,6 +43,8 @@ export function MyEventsPage({ active }: { active: boolean }) {
       setLoading(true)
       setError('')
     }
+    // Past events load on their own, so a problem there never hides the calendar.
+    void refreshPast()
     try {
       // Saved events are kept on the server, so no provider sync (or location) is needed here.
       const response = await api.getMyEvents(getSessionId())
@@ -42,7 +61,7 @@ export function MyEventsPage({ active }: { active: boolean }) {
     } finally {
       if (!quiet) setLoading(false)
     }
-  }, [])
+  }, [refreshPast])
 
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -81,6 +100,8 @@ export function MyEventsPage({ active }: { active: boolean }) {
     [events, nowMs],
   )
 
+  const unanswered = past?.filter((event) => !event.attendance_status).length ?? 0
+
   const restore = (event: EventItem) =>
     setEvents((prev) => (prev.some((e) => e.id === event.id) ? prev : [...prev, event]))
 
@@ -113,6 +134,24 @@ export function MyEventsPage({ active }: { active: boolean }) {
     }
   }
 
+  const setStatus = (eventId: string, status: Attendance | null) =>
+    setPast((prev) =>
+      prev ? prev.map((e) => (e.id === eventId ? { ...e, attendance_status: status } : e)) : prev,
+    )
+
+  const answerAttendance = async (event: EventItem, status: Attendance) => {
+    if (event.attendance_status === status) return
+    const previous = event.attendance_status ?? null
+    setActionError('')
+    setStatus(event.id, status)
+    try {
+      await api.setAttendance(getSessionId(), event.id, status)
+    } catch {
+      setStatus(event.id, previous)
+      setActionError(`Couldn't save your answer for "${event.title}". Check your connection and try again.`)
+    }
+  }
+
   if (loading && !ready) {
     return (
       <div className="page page-events-loading">
@@ -127,41 +166,72 @@ export function MyEventsPage({ active }: { active: boolean }) {
 
   return (
     <div className="page">
-      <h1>Events</h1>
+      <div className="events-header">
+        <h1>Events</h1>
+        <div className="events-view-toggle" role="group" aria-label="Show events">
+          <button
+            type="button"
+            className={view === 'upcoming' ? 'is-active' : undefined}
+            aria-pressed={view === 'upcoming'}
+            onClick={() => setView('upcoming')}
+          >
+            Upcoming
+          </button>
+          <button
+            type="button"
+            className={view === 'past' ? 'is-active' : undefined}
+            aria-pressed={view === 'past'}
+            onClick={() => setView('past')}
+          >
+            Past
+            {unanswered > 0 ? (
+              <span className="events-view-count" aria-label={`${unanswered} to answer`}>
+                {unanswered}
+              </span>
+            ) : null}
+          </button>
+        </div>
+      </div>
       {actionError ? (
         <p className="error" role="alert">
           {actionError}
         </p>
       ) : null}
-      {error ? <p className="error">{error}</p> : null}
-      {!error && upcoming.length === 0 ? (
-        <p className="empty events-calendar-subtitle">
-          No saved events in the next 48 hours. Swipe right on events you want to attend.
-        </p>
-      ) : null}
-      {!error && upcoming.length > 0 ? (
-        <EventCalendar
-          events={upcoming}
-          nowMs={nowMs}
-          onSelect={(event, block) => {
-            const rect = block.getBoundingClientRect()
-            setSelected({
-              event,
-              origin: {
-                top: rect.top,
-                left: rect.left,
-                width: rect.width,
-                height: rect.height,
-                radius: 6,
-                imageHeight: Math.max(rect.height, 1),
-                fadeContent: true,
-              },
-            })
-          }}
-          onRemove={(event) => void removeEvent(event)}
-        />
-      ) : null}
-      {lastRemoved ? (
+      {view === 'upcoming' ? (
+        <>
+          {error ? <p className="error">{error}</p> : null}
+          {!error && upcoming.length === 0 ? (
+            <p className="empty events-calendar-subtitle">
+              No saved events in the next 48 hours. Swipe right on events you want to attend.
+            </p>
+          ) : null}
+          {!error && upcoming.length > 0 ? (
+            <EventCalendar
+              events={upcoming}
+              nowMs={nowMs}
+              onSelect={(event, block) => {
+                const rect = block.getBoundingClientRect()
+                setSelected({
+                  event,
+                  origin: {
+                    top: rect.top,
+                    left: rect.left,
+                    width: rect.width,
+                    height: rect.height,
+                    radius: 6,
+                    imageHeight: Math.max(rect.height, 1),
+                    fadeContent: true,
+                  },
+                })
+              }}
+              onRemove={(event) => void removeEvent(event)}
+            />
+          ) : null}
+        </>
+      ) : (
+        <PastEvents events={past} error={pastError} onAnswer={(event, status) => void answerAttendance(event, status)} />
+      )}
+      {lastRemoved && view === 'upcoming' ? (
         <div className="cal-undo" role="status">
           <span>Removed {lastRemoved.title}</span>
           <button type="button" onClick={() => void undoRemove()} disabled={undoing}>
@@ -191,5 +261,62 @@ export function MyEventsPage({ active }: { active: boolean }) {
         />
       ) : null}
     </div>
+  )
+}
+
+function PastEvents({
+  events,
+  error,
+  onAnswer,
+}: {
+  events: EventItem[] | null
+  error: string
+  onAnswer: (event: EventItem, status: Attendance) => void
+}) {
+  if (error && !events) return <p className="error">{error}</p>
+  if (!events) {
+    return (
+      <p className="status" role="status">
+        Loading past events…
+      </p>
+    )
+  }
+  if (events.length === 0) {
+    return <p className="empty">Events you saved will show up here after they end, so you can say whether you went.</p>
+  }
+  return (
+    <section className="past-events" aria-label="Past saved events">
+      <p className="status past-events-intro">Did you go? Your answers help Today learn what you like.</p>
+      <ul>
+        {events.map((event) => (
+          <li key={event.id}>
+            <div className="past-info">
+              <p className="past-title">{event.title}</p>
+              <p className="status past-meta">
+                {formatDateTime12h(event.starts_at)} · {event.location}
+              </p>
+            </div>
+            <div className="attendance-actions" role="group" aria-label={`Did you go to ${event.title}?`}>
+              <button
+                type="button"
+                className={`btn btn-ghost ${event.attendance_status === 'attended' ? 'active' : ''}`}
+                aria-pressed={event.attendance_status === 'attended'}
+                onClick={() => onAnswer(event, 'attended')}
+              >
+                I went
+              </button>
+              <button
+                type="button"
+                className={`btn btn-ghost ${event.attendance_status === 'missed' ? 'active' : ''}`}
+                aria-pressed={event.attendance_status === 'missed'}
+                onClick={() => onAnswer(event, 'missed')}
+              >
+                Didn&apos;t go
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }

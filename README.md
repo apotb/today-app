@@ -6,7 +6,7 @@ Today is a full-stack local event discovery app with a Tinder-style swipe interf
 
 1. **Onboarding:** the user allows location and picks interest categories.
 2. **Home:** a swipe deck of events in the next 48 hours within the user's radius. Swipe right to save, left to skip, up for details. Each swipe updates the ranking and reorders the cards still in the deck.
-3. **My Events:** an hour-by-hour calendar of saved events for the next 48 hours. Tap an event for details and add-to-calendar links, or its ✕ to remove it (this undoes the like, so the event returns to the Home deck).
+3. **My Events:** an hour-by-hour calendar of saved events for the next 48 hours. Tap an event for details and add-to-calendar links, or its ✕ to remove it (this undoes the like, so the event returns to the Home deck). The **Past** view lists saved events from the last 14 days with "I went" and "Didn't go" buttons; the answers feed the ranking.
 4. **Settings:** change location, distance unit (miles or km), radius, force a fresh event refresh, or reset account data and start over.
 
 There are no accounts yet. Each browser gets a random session id stored in `localStorage` (`today.session.id`), and all preferences and swipes are tied to it.
@@ -78,10 +78,11 @@ Base URL locally: `http://localhost:4000/api`
 | `GET /events/discover` | Ranked feed. Query: `sessionId`, `latitude`, `longitude`, `radius`, `unit` (`miles` or `km`, default 25 miles). |
 | `POST /interactions` | Save a swipe: `{ sessionId, eventId, action: "like" \| "dislike" }`. |
 | `POST /interactions/undo` | Undo a swipe (same body as `/interactions`). The event returns to the feed and its taste scores are reversed. |
-| `POST /attendance` | Save attendance: `{ sessionId, eventId, status: "attended" \| "missed" }`. |
+| `POST /attendance` | Save attendance: `{ sessionId, eventId, status: "attended" \| "missed" }`. Changing the answer reverses the earlier answer's taste scores. |
 | `GET /events/:eventId` | Single event. |
 | `GET /events/:eventId/calendar.ics` | One event as an Apple Calendar file. |
 | `GET /my-events?sessionId=...` | Saved events for roughly the next 4 days, with `attendance_status`. |
+| `GET /my-events/past?sessionId=...` | Saved events that ended in the last 14 days, newest first, with `attendance_status`. Sample events are left out. |
 
 ### Examples
 
