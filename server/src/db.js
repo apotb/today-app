@@ -288,6 +288,11 @@ export const initDb = async () => {
 
   await refreshSampleEvents()
 
+  // Events without a description used to get this filler. The app now leaves the line out.
+  await run(`UPDATE events SET description = '' WHERE description = ?`, [
+    'Details for this event are available from the ticket or venue link.',
+  ])
+
   // Ticketmaster's yes/no flag is not stored, so this only recovers 18+ and 21+
   // wording already saved on the event. The flag is applied on the next sync.
   const unlabeled = await all(`SELECT id, title, description FROM events WHERE age_min IS NULL`)
