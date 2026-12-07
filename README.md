@@ -182,7 +182,44 @@ The Vercel project is only the static frontend. The API runs on a Node host (Ren
 
 ## Event sources
 
-Ticketmaster is currently the only source. New sources go in `fetchExternalEvents` in `server/src/eventsProvider.js`; results from multiple sources are merged and deduplicated automatically.
+Ticketmaster is currently the only source. New sources go in `fetchExternalEvents` in `server/src/eventsProvider.js`; results from multiple sources are merged and deduplicated automatically. The collector (below) is the planned second source.
 
 - **Eventbrite** was removed: its public event search API was shut down in 2019–2020, and the current API only lists events owned by your own organization.
 - **Google Places** was removed: it returned venues (not events) with made-up start times, and its photo URLs exposed the API key.
+
+## Collector integration (planned)
+
+The collector is a separate program that finds events on venue and local websites. It is not connected yet. This section is the plan, so the app side is ready when it is.
+
+### How events get in
+
+The collector runs on its own machine and **pushes** events to the API. The API never calls into the collector's network, so that machine stays private. The planned route is `POST /api/collector/events`, accepted only with a shared secret (`COLLECTOR_TOKEN` on the server, sent as `Authorization: Bearer <token>`).
+
+On the server, pushed events follow the same path as Ticketmaster's:
+
+1. Validate each event (zod).
+2. `aggregateAndDedupeEvents` (`eventAggregation.js`) merges duplicates and assigns stable `evt_` ids.
+3. `saveEvents` (`eventStore.js`) upserts them into the shared `events` table with `provider = 'collector'`.
+
+### Event shape the collector sends
+
+| Field | Notes |
+|---|---|
+| `title`, `description` | Plain text. |
+| `startsAt`, `endsAt` | ISO 8601 in UTC. Convert from the venue's local time; `zonedTimeToIso` in `eventsProvider.js` does this. |
+| `localTime` | Venue-local `HH:MM:SS`, used for the time-of-day taste tag. |
+| `cost` | Lowest price as a number, `0` for free, `null` when the site doesn't say. Never guess `0`. |
+| `category` | One of the ids in `server/src/categoryTags.js`. |
+| `location`, `address` | Venue name and street address. |
+| `latitude`, `longitude` | Required. Events without coordinates never reach the feed. |
+| `imageUrl`, `sourceUrl` | The event's own page for `sourceUrl`. |
+| `ageMin` | `18`, `21`, or `null`. |
+| `genre`, `subgenre` | Optional, for taste tags (`buildTasteTags` in `taste.js`). |
+
+### Open questions to settle while building it
+
+- **Duplicates across sources.** Deduplication only compares events in the same batch. Ticketmaster syncs and collector pushes arrive separately, so an event both list under slightly different names or times becomes two cards. Incoming events need to be checked against stored events at the same venue and time.
+- **Which source wins.** An upsert replaces every field, including `provider`. If a collector push overwrites a Ticketmaster event, Ticketmaster's cancellation cleanup (`vanishedEvents.js`, Ticketmaster only) stops covering it. Merging with the stored row (as `mergePair` does) avoids this.
+- **Removing cancelled events.** The collector needs its own way to remove events a site stops listing, since the Ticketmaster cleanup won't touch them.
+- **Sample events.** Any stored `evt_` event near the user counts as real, so once the collector covers an area, the sample events stop showing there.
+
