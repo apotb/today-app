@@ -4,6 +4,7 @@ import cors from 'cors'
 import { z } from 'zod'
 import { all, get, initDb, refreshSampleEvents, run } from './db.js'
 import { fetchExternalEvents } from './eventsProvider.js'
+import { saveEvents } from './eventStore.js'
 import { CATEGORY_TAGS } from './categoryTags.js'
 import { haversineMiles, toMiles } from './geo.js'
 import { findVanishedEventIds } from './vanishedEvents.js'
@@ -353,50 +354,7 @@ app.post('/api/events/sync', async (req, res, next) => {
         // Shared events table: never wipe other users' events here. Upsert this area's
         // events and only prune ones that have already ended and nobody saved.
         await pruneEndedEvents()
-        for (const event of fetchedEvents) {
-          await run(
-            `INSERT INTO events (
-              id, title, description, starts_at, ends_at, cost, image_url, category, location, address,
-              latitude, longitude, tags, source_url, series_key, age_min, provider
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-              title = excluded.title,
-              description = excluded.description,
-              starts_at = excluded.starts_at,
-              ends_at = excluded.ends_at,
-              cost = excluded.cost,
-              image_url = excluded.image_url,
-              category = excluded.category,
-              location = excluded.location,
-              address = excluded.address,
-              latitude = excluded.latitude,
-              longitude = excluded.longitude,
-              tags = excluded.tags,
-              source_url = excluded.source_url,
-              series_key = excluded.series_key,
-              age_min = excluded.age_min,
-              provider = excluded.provider`,
-            [
-              event.id,
-              event.title,
-              event.description,
-              event.startsAt,
-              event.endsAt,
-              event.cost,
-              event.imageUrl,
-              event.category,
-              event.location,
-              event.address ?? event.location,
-              event.latitude ?? null,
-              event.longitude ?? null,
-              JSON.stringify(event.tags ?? []),
-              event.sourceUrl ?? null,
-              event.seriesKey ?? null,
-              event.ageMin ?? null,
-              event.provider ?? 'ticketmaster',
-            ],
-          )
-        }
+        await saveEvents(fetchedEvents)
         // Remove saved Ticketmaster events in this area that Ticketmaster no longer lists
         // (cancelled, or an "if necessary" game that wasn't needed). Only after a complete
         // answer, only inside the searched window, and never events someone swiped on or
