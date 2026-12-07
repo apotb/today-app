@@ -302,12 +302,17 @@ export function HomePage({ active }: { active: boolean }) {
           />
         </div>
       ) : null}
-      {!current && events.length > 0 ? (
+      {!current && events.length > 0 && vibes.length > 0 ? (
         <section className="panel home-empty-panel">
           <p>Nothing left that matches these vibes. Try a different mix.</p>
           <button type="button" className="btn btn-primary" onClick={() => changeVibes([])}>
             Clear filters
           </button>
+        </section>
+      ) : null}
+      {!current && events.length > 0 && vibes.length === 0 ? (
+        <section className="panel home-empty-panel">
+          <p>Everything left is age-restricted. You can turn 18+ and 21+ events back on in Settings.</p>
         </section>
       ) : null}
       {events.length === 0 ? (

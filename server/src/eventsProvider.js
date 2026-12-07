@@ -11,6 +11,42 @@ import { buildTasteTags } from './taste.js'
 
 const FEED_RANGE_MS = 48 * 60 * 60 * 1000
 
+/**
+ * The UTC time for a wall-clock date and time at a place, e.g. 2026-12-07 19:30:00 in
+ * America/New_York. Returns null if the zone is missing or unknown.
+ */
+export const zonedTimeToIso = (localDate, localTime, timeZone) => {
+  if (!timeZone) return null
+  const asUtc = new Date(`${localDate}T${localTime}Z`)
+  if (Number.isNaN(asUtc.getTime())) return null
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }).formatToParts(asUtc)
+    const part = (type) => Number(parts.find((p) => p.type === type)?.value)
+    const wallClockInZone = Date.UTC(
+      part('year'),
+      part('month') - 1,
+      part('day'),
+      part('hour'),
+      part('minute'),
+      part('second'),
+    )
+    // How far the zone is from UTC at that moment; shift back by it.
+    const offsetMs = wallClockInZone - asUtc.getTime()
+    return new Date(asUtc.getTime() - offsetMs).toISOString()
+  } catch {
+    return null
+  }
+}
+
 const ticketmasterStartIso = (event) => {
   const d = event?.dates?.start
   if (!d) return null
@@ -23,6 +59,12 @@ const ticketmasterStartIso = (event) => {
     let timePart = '12:00:00'
     if (lt.length >= 8) timePart = lt.slice(0, 8)
     else if (lt.length === 5) timePart = `${lt}:00`
+    // Events with no exact time only have the venue's local date (and maybe time).
+    // Read it in the venue's time zone; the server's own zone (UTC on Render) would
+    // put an Ohio event 4-5 hours off.
+    const timeZone = event?.dates?.timezone ?? event?._embedded?.venues?.[0]?.timezone
+    const zoned = zonedTimeToIso(d.localDate, timePart, timeZone)
+    if (zoned) return zoned
     const combined = `${d.localDate}T${timePart}`
     const parsed = new Date(combined)
     if (!Number.isNaN(parsed.getTime())) return parsed.toISOString()

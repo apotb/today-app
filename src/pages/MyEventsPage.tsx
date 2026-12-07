@@ -120,7 +120,7 @@ export function MyEventsPage({ active }: { active: boolean }) {
         <div className="events-loading events-loading-full" role="status">
           <div className="spinner spinner-lg" aria-hidden />
           <p className="events-loading-title">Loading your events…</p>
-                  </div>
+        </div>
       </div>
     )
   }

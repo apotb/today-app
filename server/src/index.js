@@ -2,8 +2,9 @@ import './env.js'
 import express from 'express'
 import cors from 'cors'
 import { z } from 'zod'
-import { all, get, initDb, run } from './db.js'
+import { all, get, initDb, refreshSampleEvents, run } from './db.js'
 import { fetchExternalEvents } from './eventsProvider.js'
+import { saveEvents } from './eventStore.js'
 import { CATEGORY_TAGS } from './categoryTags.js'
 import { haversineMiles, toMiles } from './geo.js'
 import { findVanishedEventIds } from './vanishedEvents.js'
@@ -84,10 +85,6 @@ const syncSchema = z.object({
 /** How long a synced area's events are reused before the providers are called again. */
 const SYNC_FRESH_MS = 30 * 60 * 1000
 
-/**
- * Identifies a synced area. Coordinates are rounded to 2 decimals (~1 km), so
- * nearby users and small GPS jitter share the same cached sync.
- */
 /*
  * Limits on calls to Ticketmaster, which has a daily request quota. Without them,
  * anyone could call POST /api/events/sync with force: true in a loop (or vary their
@@ -134,6 +131,10 @@ const takeProviderFetch = (areaKey, nowMs = Date.now()) => {
   return true
 }
 
+/**
+ * Identifies a synced area. Coordinates are rounded to 2 decimals (~1 km), so
+ * nearby users and small GPS jitter share the same cached sync.
+ */
 const syncAreaKey = (latitude, longitude, radius, unit) =>
   `${Number(latitude).toFixed(2)},${Number(longitude).toFixed(2)}|${radius}${unit}`
 
@@ -353,50 +354,7 @@ app.post('/api/events/sync', async (req, res, next) => {
         // Shared events table: never wipe other users' events here. Upsert this area's
         // events and only prune ones that have already ended and nobody saved.
         await pruneEndedEvents()
-        for (const event of fetchedEvents) {
-          await run(
-            `INSERT INTO events (
-              id, title, description, starts_at, ends_at, cost, image_url, category, location, address,
-              latitude, longitude, tags, source_url, series_key, age_min, provider
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-              title = excluded.title,
-              description = excluded.description,
-              starts_at = excluded.starts_at,
-              ends_at = excluded.ends_at,
-              cost = excluded.cost,
-              image_url = excluded.image_url,
-              category = excluded.category,
-              location = excluded.location,
-              address = excluded.address,
-              latitude = excluded.latitude,
-              longitude = excluded.longitude,
-              tags = excluded.tags,
-              source_url = excluded.source_url,
-              series_key = excluded.series_key,
-              age_min = excluded.age_min,
-              provider = excluded.provider`,
-            [
-              event.id,
-              event.title,
-              event.description,
-              event.startsAt,
-              event.endsAt,
-              event.cost,
-              event.imageUrl,
-              event.category,
-              event.location,
-              event.address ?? event.location,
-              event.latitude ?? null,
-              event.longitude ?? null,
-              JSON.stringify(event.tags ?? []),
-              event.sourceUrl ?? null,
-              event.seriesKey ?? null,
-              event.ageMin ?? null,
-              event.provider ?? 'ticketmaster',
-            ],
-          )
-        }
+        await saveEvents(fetchedEvents)
         // Remove saved Ticketmaster events in this area that Ticketmaster no longer lists
         // (cancelled, or an "if necessary" game that wasn't needed). Only after a complete
         // answer, only inside the searched window, and never events someone swiped on or
@@ -432,9 +390,14 @@ app.post('/api/events/sync', async (req, res, next) => {
         return fetchedEvents.length
       })()
       inFlightSyncs.set(areaKey, pending)
-      pending.finally(() => {
+      // Clean up on success and on failure. Using .finally() here would create a second
+      // promise that rejects with nobody handling it, and Node exits on an unhandled
+      // rejection, so one failed sync would take the whole API down. The error itself
+      // still reaches every caller through `await pending` below.
+      const clearInFlight = () => {
         if (inFlightSyncs.get(areaKey) === pending) inFlightSyncs.delete(areaKey)
-      })
+      }
+      pending.then(clearInFlight, clearInFlight)
     }
 
     const imported = await pending
@@ -474,6 +437,29 @@ app.get('/api/events/discover', async (req, res, next) => {
     const radiusMiles = toMiles(radius, unit)
 
     const { from, to } = getWindow()
+
+    // The events table holds every user's area, so only keep events near this user.
+    // Events without coordinates can't be placed, so they're only shown when the
+    // request has no location (or they're the built-in sample events).
+    const isNearUser = (event) => {
+      if (!hasUserLocation) return true
+      const d = haversineMiles(userLat, userLon, event.latitude, event.longitude)
+      return d != null && d <= radiusMiles
+    }
+
+    // Sample events are only a fallback: show them only when this area has no real
+    // events at all in the window. Swiped events still count as real, so swiping
+    // through every real event doesn't bring the samples back.
+    const realEventsInWindow = await all(
+      `SELECT latitude, longitude FROM events
+       WHERE starts_at BETWEEN ? AND ? AND id LIKE 'evt_%'`,
+      [from, to],
+    )
+    const areaHasRealEvents = realEventsInWindow.some(isNearUser)
+    // The samples move to their next showing once they've passed, so the fallback
+    // still has events on a server that has been running for days.
+    if (!areaHasRealEvents) await refreshSampleEvents()
+
     const events = await all(
       `SELECT e.*
        FROM events e
@@ -530,25 +516,6 @@ app.get('/api/events/discover', async (req, res, next) => {
       if (row.status === 'attended') scoreByCategory.set(row.category, current + row.count * 3)
       if (row.status === 'missed') scoreByCategory.set(row.category, current - row.count)
     }
-
-    // The events table holds every user's area, so only keep events near this user.
-    // Events without coordinates can't be placed, so they're only shown when the
-    // request has no location (or they're the built-in sample events).
-    const isNearUser = (event) => {
-      if (!hasUserLocation) return true
-      const d = haversineMiles(userLat, userLon, event.latitude, event.longitude)
-      return d != null && d <= radiusMiles
-    }
-
-    // Sample events are only a fallback: show them only when this area has no real
-    // events at all in the window. Swiped events still count as real, so swiping
-    // through every real event doesn't bring the samples back.
-    const realEventsInWindow = await all(
-      `SELECT latitude, longitude FROM events
-       WHERE starts_at BETWEEN ? AND ? AND id LIKE 'evt_%'`,
-      [from, to],
-    )
-    const areaHasRealEvents = realEventsInWindow.some(isNearUser)
 
     const nearby = events.filter((event) =>
       event.id.startsWith('seed-') ? !areaHasRealEvents : isNearUser(event),
