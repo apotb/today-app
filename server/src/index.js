@@ -531,12 +531,7 @@ app.get('/api/events/discover', async (req, res, next) => {
       const behaviorScore = scoreByCategory.get(event.category) ?? 0
 
       const distanceMiles = haversineMiles(userLat, userLon, event.latitude, event.longitude)
-      const hoursUntil =
-        (new Date(event.starts_at).getTime() - Date.now()) / (60 * 60 * 1000)
-      const dateRelevance = Math.max(0, 12 - Math.floor(hoursUntil))
-
       const preferenceScore = prefWeight * 150 + tagScreeningScore * 22 + behaviorScore * 18
-      const score = preferenceScore + dateRelevance * 0.25
 
       return {
         ...event,
@@ -545,8 +540,6 @@ app.get('/api/events/discover', async (req, res, next) => {
         tagScreeningScore,
         behaviorScore,
         distanceMiles,
-        dateRelevance,
-        score,
         tieBreak: Math.random(),
       }
     })

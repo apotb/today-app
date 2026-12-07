@@ -48,5 +48,4 @@ export type EventItem = {
   longitude?: number | null
   /** Miles from the location sent with discover. Used when coordinates are missing. */
   distanceMiles?: number | null
-  score?: number
 }
