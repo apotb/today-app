@@ -84,10 +84,6 @@ const syncSchema = z.object({
 /** How long a synced area's events are reused before the providers are called again. */
 const SYNC_FRESH_MS = 30 * 60 * 1000
 
-/**
- * Identifies a synced area. Coordinates are rounded to 2 decimals (~1 km), so
- * nearby users and small GPS jitter share the same cached sync.
- */
 /*
  * Limits on calls to Ticketmaster, which has a daily request quota. Without them,
  * anyone could call POST /api/events/sync with force: true in a loop (or vary their
@@ -134,6 +130,10 @@ const takeProviderFetch = (areaKey, nowMs = Date.now()) => {
   return true
 }
 
+/**
+ * Identifies a synced area. Coordinates are rounded to 2 decimals (~1 km), so
+ * nearby users and small GPS jitter share the same cached sync.
+ */
 const syncAreaKey = (latitude, longitude, radius, unit) =>
   `${Number(latitude).toFixed(2)},${Number(longitude).toFixed(2)}|${radius}${unit}`
 

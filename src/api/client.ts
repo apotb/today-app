@@ -2,7 +2,7 @@ import type { EventCategory, EventItem } from '../types/models'
 import type { StoredLocation } from '../lib/location'
 import type { DistanceUnit } from '../lib/discoverySettings'
 
-/** Relative `/api` uses the Vite dev proxy. On Vercel, set `VITE_API_BASE` to your API origin + `/api` (e.g. `https://your-api.railway.app/api`). */
+/** Relative `/api` uses the Vite dev proxy. On Vercel, set `VITE_API_BASE` to your API origin + `/api` (e.g. `https://your-service.onrender.com/api`). */
 const API_BASE = (import.meta.env.VITE_API_BASE ?? '/api').replace(/\/$/, '')
 
 function apiErrorHint(status: number, body: string) {
@@ -116,7 +116,7 @@ export const api = {
       body: JSON.stringify({ sessionId, eventId, action }),
     }),
 
-  setAttendance:(sessionId: string, eventId: string, status: 'attended' | 'missed') =>
+  setAttendance: (sessionId: string, eventId: string, status: 'attended' | 'missed') =>
     request<{ success: boolean }>('/attendance', {
       method: 'POST',
       body: JSON.stringify({ sessionId, eventId, status }),

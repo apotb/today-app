@@ -77,6 +77,7 @@ Base URL locally: `http://localhost:4000/api`
 | `POST /events/sync` | Fetch events for an area: `{ sessionId, location: { latitude, longitude }, radius, unit, force? }`. Returns `cached: true` when the area was synced in the last 30 minutes; `force: true` skips the cache. |
 | `GET /events/discover` | Ranked feed. Query: `sessionId`, `latitude`, `longitude`, `radius`, `unit` (`miles` or `km`, default 25 miles). |
 | `POST /interactions` | Save a swipe: `{ sessionId, eventId, action: "like" \| "dislike" }`. |
+| `POST /interactions/undo` | Undo a swipe (same body as `/interactions`). The event returns to the feed and its taste scores are reversed. |
 | `POST /attendance` | Save attendance: `{ sessionId, eventId, status: "attended" \| "missed" }`. |
 | `GET /events/:eventId` | Single event. |
 | `GET /events/:eventId/calendar.ics` | One event as an Apple Calendar file. |
@@ -164,7 +165,7 @@ The Vercel project is only the static frontend. The API runs on a Node host (Ren
 
 ### Notes
 
-- Render's free tier stores SQLite on an **ephemeral** disk, so data resets on restarts and redeploys. For a durable database, add a Render disk and set `TODAY_DB_PATH` (e.g. `/mnt/data/today.db`).
+- `render.yaml` attaches a 1 GB disk at `/var/data` and sets `TODAY_DB_PATH=/var/data/today.db`, so the database survives restarts and redeploys. Render disks need a paid instance; on the free tier, remove the `disk` block and `TODAY_DB_PATH`, and expect the database to reset on every restart.
 - Free services **sleep** when idle; the first request can take 30–60s.
 - Build out of memory: keep the build command `npm ci --omit=dev` (see `render.yaml`).
 - Node version: the API needs **Node 22.13+**; `render.yaml` sets `NODE_VERSION=22`.
