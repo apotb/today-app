@@ -8,6 +8,7 @@ import {
 import { api } from '../api/client'
 import { dispatchFeedRefresh } from '../lib/feedEvents'
 import { getSessionId, resetEverythingLocal, resetLocalAccount } from '../lib/session'
+import { enableReminders, getReminderPermission, onRemindersChanged } from '../lib/notifications'
 import {
   MAX_RADIUS,
   MIN_RADIUS,
@@ -244,6 +245,7 @@ export function SettingsPage() {
             />
           </div>
         </section>
+        <RemindersPanel />
         <section className="panel settings-panel">
           <h2>Location</h2>
           <p>Useful if you're seeing events far away from you.</p>
@@ -350,6 +352,44 @@ export function SettingsPage() {
           )
         : null}
     </div>
+  )
+}
+
+/** Hidden where the browser has no notifications (including the iOS app for now). */
+function RemindersPanel() {
+  const [permission, setPermission] = useState(getReminderPermission)
+
+  useEffect(() => onRemindersChanged(() => setPermission(getReminderPermission())), [])
+
+  if (permission === 'unsupported') return null
+
+  return (
+    <section className="panel settings-panel">
+      <h2>Reminders</h2>
+      {permission === 'granted' ? (
+        <p>
+          On. You&apos;ll get a notification up to 3 hours before a saved event starts, while Today is
+          open. To turn them off, block notifications for this site in your browser settings.
+        </p>
+      ) : null}
+      {permission === 'denied' ? (
+        <p>Notifications are blocked for this site. Allow them in your browser settings to get reminders.</p>
+      ) : null}
+      {permission === 'default' ? (
+        <>
+          <p>Get a notification before a saved event starts.</p>
+          <div className="settings-action-row">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => void enableReminders().then(setPermission)}
+            >
+              Turn on reminders
+            </button>
+          </div>
+        </>
+      ) : null}
+    </section>
   )
 }
 

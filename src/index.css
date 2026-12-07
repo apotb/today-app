@@ -1473,6 +1473,37 @@ a {
   text-align: center;
 }
 
+.reminder-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid #e4e8f1;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.reminder-prompt p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.reminder-prompt-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.reminder-prompt-actions .btn {
+  padding: 8px 14px;
+}
+
+.reminder-note {
+  margin: 0 0 12px;
+}
+
 .past-events-intro {
   margin: 0 0 12px;
 }

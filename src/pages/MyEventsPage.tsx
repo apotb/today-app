@@ -6,7 +6,14 @@ import { CALENDAR_WINDOW_MS, eventEndMs } from '../lib/calendarLayout'
 import { formatDateTime12h } from '../lib/format'
 import { getSessionId } from '../lib/session'
 import type { EventItem } from '../types/models'
-import { maybeNotifyUpcoming } from '../lib/notifications'
+import {
+  dismissReminderPrompt,
+  enableReminders,
+  getReminderPermission,
+  isReminderPromptDismissed,
+  notifyUpcoming,
+  onRemindersChanged,
+} from '../lib/notifications'
 
 type Attendance = 'attended' | 'missed'
 
@@ -26,6 +33,9 @@ export function MyEventsPage({ active }: { active: boolean }) {
   /** Saved events that already ended, newest first. Null until the first load. */
   const [past, setPast] = useState<EventItem[] | null>(null)
   const [pastError, setPastError] = useState('')
+  const [reminderPermission, setReminderPermission] = useState(getReminderPermission)
+  const [reminderPromptDismissed, setReminderPromptDismissed] = useState(isReminderPromptDismissed)
+  const [reminderNote, setReminderNote] = useState('')
 
   const refreshPast = useCallback(async () => {
     try {
@@ -53,7 +63,6 @@ export function MyEventsPage({ active }: { active: boolean }) {
       readyRef.current = true
       setReady(true)
       setError('')
-      await maybeNotifyUpcoming(response.events)
     } catch (e) {
       if (!readyRef.current) {
         setError(e instanceof Error ? e.message : 'Failed to load your events.')
@@ -88,6 +97,21 @@ export function MyEventsPage({ active }: { active: boolean }) {
     const id = window.setInterval(() => setNowMs(Date.now()), 60_000)
     return () => window.clearInterval(id)
   }, [])
+
+  // Checked every minute while Today is open, so a reminder can arrive without a reload.
+  // Does nothing until the user turns reminders on.
+  useEffect(() => {
+    notifyUpcoming(events)
+  }, [events, nowMs, reminderPermission])
+
+  useEffect(
+    () =>
+      onRemindersChanged(() => {
+        setReminderPermission(getReminderPermission())
+        setReminderPromptDismissed((prev) => prev || isReminderPromptDismissed())
+      }),
+    [],
+  )
 
   const upcoming = useMemo(
     () =>
@@ -152,6 +176,29 @@ export function MyEventsPage({ active }: { active: boolean }) {
     }
   }
 
+  const turnOnReminders = async () => {
+    const result = await enableReminders()
+    setReminderPermission(result)
+    if (result === 'granted') {
+      setReminderNote(
+        "Reminders are on. You'll get one up to 3 hours before a saved event starts, while Today is open.",
+      )
+    } else if (result === 'denied') {
+      setReminderNote('Notifications are blocked. You can allow them for this site in your browser settings.')
+    }
+  }
+
+  const hideReminderPrompt = () => {
+    setReminderPromptDismissed(true)
+    dismissReminderPrompt()
+  }
+
+  const showReminderPrompt =
+    view === 'upcoming' &&
+    reminderPermission === 'default' &&
+    !reminderPromptDismissed &&
+    upcoming.length > 0
+
   if (loading && !ready) {
     return (
       <div className="page page-events-loading">
@@ -197,9 +244,27 @@ export function MyEventsPage({ active }: { active: boolean }) {
           {actionError}
         </p>
       ) : null}
+      {reminderNote ? (
+        <p className="status reminder-note" role="status">
+          {reminderNote}
+        </p>
+      ) : null}
       {view === 'upcoming' ? (
         <>
           {error ? <p className="error">{error}</p> : null}
+          {showReminderPrompt ? (
+            <section className="reminder-prompt" aria-label="Event reminders">
+              <p>Want a heads-up before your saved events start?</p>
+              <div className="reminder-prompt-actions">
+                <button type="button" className="btn btn-primary" onClick={() => void turnOnReminders()}>
+                  Remind me
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={hideReminderPrompt}>
+                  Not now
+                </button>
+              </div>
+            </section>
+          ) : null}
           {!error && upcoming.length === 0 ? (
             <p className="empty events-calendar-subtitle">
               No saved events in the next 48 hours. Swipe right on events you want to attend.
