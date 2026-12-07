@@ -89,7 +89,7 @@ Today is a local event-discovery app: a swipe deck of events in the next 48 hour
 - **Frontend** (`src/`): React 19 + TypeScript, Vite, React Router. Pages live in `src/pages/` (Home, My Events, Onboarding, Settings). UI components are in `src/components/`. Session, location, settings, and formatting helpers are in `src/lib/`. The typed API client is `src/api/client.ts`. Shared types and `CATEGORY_OPTIONS` are in `src/types/models.ts`.
 - **Backend** (`server/src/`): Node.js ESM + Express 5. Routes and the app entry are `server/src/index.js`. Request validation uses `zod`. SQLite is Node's built-in `node:sqlite` (`server/src/db.js`); the default file is `server/today.db`.
 - **Hosting:** the frontend is a static Vite build (Vercel, `vercel.json`). The API is a separate Node service (Render, `render.yaml`). Locally, Vite proxies `/api` to `http://localhost:4000`.
-- **Events:** Ticketmaster Discovery API via `server/src/eventsProvider.js`. Without `TICKETMASTER_API_KEY`, the app serves built-in sample events. New sources belong in `fetchExternalEvents`; `server/src/eventAggregation.js` merges and dedupes them.
+- **Events:** Ticketmaster Discovery API via `server/src/eventsProvider.js`. Without `TICKETMASTER_API_KEY`, the app serves built-in sample events. New fetched sources belong in `fetchExternalEvents`; `server/src/eventAggregation.js` merges and dedupes them. The collector pushes its events to `POST /api/collector/events` (`server/src/collectorIngest.js`, README "Collector events"); its format is the collector repo's `CONTRACT.md`. Events with `time_known = 0` stay out of the feed until it can show "Time not listed".
 
 See `README.md` for the API table, ranking rules, schema, and deploy steps.
 

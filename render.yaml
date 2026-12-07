@@ -1,6 +1,7 @@
 # Render Blueprint: Express API only.
 # After deploy: Dashboard → your service → Environment → add TICKETMASTER_API_KEY
-# (optional; app starts without it and shows sample events).
+# (optional; app starts without it and shows sample events), and COLLECTOR_TOKEN to take
+# in events from the collector (optional; see README "Collector events").
 # https://render.com/docs/blueprint-spec
 services:
   - type: web

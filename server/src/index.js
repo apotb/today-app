@@ -10,6 +10,12 @@ import { haversineMiles, toMiles } from './geo.js'
 import { findVanishedEventIds } from './vanishedEvents.js'
 import { buildEventIcs } from './calendarIcs.js'
 import {
+  applyCollectorDelivery,
+  COLLECTOR_PATH,
+  collectorDeliverySchema,
+  collectorKeyMatches,
+} from './collectorIngest.js'
+import {
   adjustTasteScores,
   attendanceTasteDelta,
   parseTags,
@@ -21,7 +27,10 @@ const app = express()
 const port = Number(process.env.PORT) || 4000
 
 app.use(cors())
-app.use(express.json())
+// The collector's deliveries get their own, larger body limit (on their route, after the
+// key is checked); everything else keeps express's default of 100 kB.
+const jsonBody = express.json()
+app.use((req, res, next) => (req.path === COLLECTOR_PATH ? next() : jsonBody(req, res, next)))
 
 // The iOS release app fetches the API through URLSession. Without this, a GET
 // discover response can be stored and replayed, which keeps showing the sample
@@ -171,6 +180,36 @@ const pruneEndedEvents = () =>
        AND id NOT IN (SELECT event_id FROM user_event_attendance)`,
     [new Date().toISOString()],
   )
+
+/**
+ * Events pushed by the collector, with `Authorization: Bearer <COLLECTOR_TOKEN>`. Off
+ * (503) when COLLECTOR_TOKEN isn't set. See collectorIngest.js.
+ */
+app.post(
+  COLLECTOR_PATH,
+  (req, res, next) => {
+    const token = process.env.COLLECTOR_TOKEN?.trim()
+    if (!token) {
+      res.status(503).json({ message: 'Collector events are off (COLLECTOR_TOKEN is not set)' })
+      return
+    }
+    if (!collectorKeyMatches(req.get('authorization'), token)) {
+      res.status(401).json({ message: 'Unauthorized' })
+      return
+    }
+    next()
+  },
+  express.json({ limit: '10mb' }),
+  async (req, res, next) => {
+    try {
+      const delivery = collectorDeliverySchema.parse(req.body ?? {})
+      const { status, body } = await applyCollectorDelivery(delivery)
+      res.status(status).json(body)
+    } catch (error) {
+      next(error)
+    }
+  },
+)
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true })
@@ -456,9 +495,12 @@ app.get('/api/events/discover', async (req, res, next) => {
     // Sample events are only a fallback: show them only when this area has no real
     // events at all in the window. Swiped events still count as real, so swiping
     // through every real event doesn't bring the samples back.
+    // Events without a time (time_known = 0, from the collector) are left out of the
+    // feed until it can show "Time not listed", so they don't count either.
     const realEventsInWindow = await all(
       `SELECT latitude, longitude FROM events
-       WHERE starts_at BETWEEN ? AND ? AND id LIKE 'evt_%'`,
+       WHERE starts_at BETWEEN ? AND ? AND id LIKE 'evt_%'
+         AND (time_known IS NULL OR time_known != 0)`,
       [from, to],
     )
     const areaHasRealEvents = realEventsInWindow.some(isNearUser)
@@ -471,6 +513,7 @@ app.get('/api/events/discover', async (req, res, next) => {
        FROM events e
        WHERE e.starts_at BETWEEN ? AND ?
          AND (e.id LIKE 'evt_%' OR e.id LIKE 'seed-%')
+         AND (e.time_known IS NULL OR e.time_known != 0)
          AND NOT EXISTS (
            SELECT 1 FROM user_interactions ui
            WHERE ui.session_id = ?
@@ -675,6 +718,11 @@ app.get('/api/my-events/past', async (req, res, next) => {
 app.use((error, _req, res, _next) => {
   if (error instanceof z.ZodError) {
     res.status(400).json({ message: 'Validation error', issues: error.issues })
+    return
+  }
+  // The JSON body parser's own errors: not JSON (400), too large (413).
+  if (error?.type === 'entity.parse.failed' || error?.type === 'entity.too.large') {
+    res.status(error.status).json({ message: error.type === 'entity.too.large' ? 'Body too large' : 'Body is not valid JSON' })
     return
   }
   console.error(error)

@@ -203,6 +203,12 @@ export const initDb = async () => {
   // Which source an event came from ('ticketmaster' for now), so a sync only removes
   // events from the source it just asked. Rows saved before this column are Ticketmaster's.
   await ensureColumn('events', 'provider', 'TEXT')
+  // 0 when the source gave only a date (the collector's timeKnown: false). The feed leaves
+  // those out until it can show "Time not listed". Older rows (NULL) all have a time.
+  await ensureColumn('events', 'time_known', 'INTEGER')
+  // The collector's area id ("columbus-oh") on its events, so one area's delivery only
+  // replaces that area's events.
+  await ensureColumn('events', 'collector_area', 'TEXT')
 
   await run(`
     CREATE TABLE IF NOT EXISTS user_tag_scores (
@@ -254,6 +260,16 @@ export const initDb = async () => {
     CREATE TABLE IF NOT EXISTS sync_areas (
       area_key TEXT PRIMARY KEY,
       synced_at TEXT NOT NULL
+    )
+  `)
+
+  // The last collector delivery accepted per collector area (collectorIngest.js). Its
+  // "changes" deliveries must build on this number; otherwise it sends everything.
+  await run(`
+    CREATE TABLE IF NOT EXISTS collector_syncs (
+      area TEXT PRIMARY KEY,
+      sync_id INTEGER NOT NULL,
+      received_at TEXT NOT NULL
     )
   `)
 
