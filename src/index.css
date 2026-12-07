@@ -1448,8 +1448,64 @@ a {
   cursor: pointer;
 }
 
-.past-events {
-  margin-top: 16px;
+.events-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.page .events-header h1 {
+  margin: 0;
+}
+
+.events-view-count {
+  display: inline-block;
+  min-width: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #e0342b;
+  color: #fff;
+  font-size: 0.72rem;
+  line-height: 18px;
+  text-align: center;
+}
+
+.reminder-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid #e4e8f1;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.reminder-prompt p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.reminder-prompt-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.reminder-prompt-actions .btn {
+  padding: 8px 14px;
+}
+
+.reminder-note {
+  margin: 0 0 12px;
+}
+
+.past-events-intro {
+  margin: 0 0 12px;
 }
 
 .past-events ul {
@@ -1464,10 +1520,15 @@ a {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   border: 1px solid #e4e8f1;
   border-radius: 12px;
-  padding: 12px;
+  padding: 12px 14px;
+  background: #fff;
+}
+
+.past-info {
+  min-width: 0;
 }
 
 .past-title {
@@ -1475,9 +1536,20 @@ a {
   font-weight: 700;
 }
 
+.past-meta {
+  margin: 4px 0 0;
+  font-size: 0.88rem;
+}
+
 .attendance-actions {
   display: flex;
+  flex-shrink: 0;
   gap: 8px;
+}
+
+.attendance-actions .btn {
+  padding: 8px 14px;
+  border: 1px solid transparent;
 }
 
 .settings-page {
@@ -1609,7 +1681,8 @@ a {
   padding: 10px 12px;
 }
 
-.unit-toggle {
+.unit-toggle,
+.events-view-toggle {
   display: inline-flex;
   padding: 3px;
   border-radius: 12px;
@@ -1617,7 +1690,8 @@ a {
   border: 1px solid #e4e8f1;
 }
 
-.unit-toggle button {
+.unit-toggle button,
+.events-view-toggle button {
   border: 0;
   background: transparent;
   color: #334261;
@@ -1629,7 +1703,8 @@ a {
   cursor: pointer;
 }
 
-.unit-toggle button.is-active {
+.unit-toggle button.is-active,
+.events-view-toggle button.is-active {
   background: #fff;
   color: #007400;
   box-shadow: 0 1px 3px rgba(15, 32, 70, 0.12);
@@ -2140,7 +2215,12 @@ button.card-details-btn:hover {
 }
 
 @media (max-width: 760px) {
-  .attendance-actions {
+  .past-events li {
     flex-direction: column;
+    align-items: stretch;
+  }
+
+  .attendance-actions .btn {
+    flex: 1;
   }
 }

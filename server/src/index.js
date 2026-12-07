@@ -256,6 +256,12 @@ app.post('/api/attendance', async (req, res, next) => {
          VALUES (?, ?, 'attended')`,
         [parsed.sessionId, parsed.eventId],
       )
+    } else {
+      // Changing an answer from attended to missed must not leave the attended row behind.
+      await run(
+        `DELETE FROM user_interactions WHERE session_id = ? AND event_id = ? AND action = 'attended'`,
+        [parsed.sessionId, parsed.eventId],
+      )
     }
     res.status(201).json({ success: true })
   } catch (error) {
@@ -531,12 +537,7 @@ app.get('/api/events/discover', async (req, res, next) => {
       const behaviorScore = scoreByCategory.get(event.category) ?? 0
 
       const distanceMiles = haversineMiles(userLat, userLon, event.latitude, event.longitude)
-      const hoursUntil =
-        (new Date(event.starts_at).getTime() - Date.now()) / (60 * 60 * 1000)
-      const dateRelevance = Math.max(0, 12 - Math.floor(hoursUntil))
-
       const preferenceScore = prefWeight * 150 + tagScreeningScore * 22 + behaviorScore * 18
-      const score = preferenceScore + dateRelevance * 0.25
 
       return {
         ...event,
@@ -545,8 +546,6 @@ app.get('/api/events/discover', async (req, res, next) => {
         tagScreeningScore,
         behaviorScore,
         distanceMiles,
-        dateRelevance,
-        score,
         tieBreak: Math.random(),
       }
     })
@@ -629,6 +628,43 @@ app.get('/api/my-events', async (req, res, next) => {
          AND e.starts_at <= ?
        ORDER BY e.starts_at ASC`,
       [sessionId, sessionId, from, to],
+    )
+    res.json({ events })
+  } catch (error) {
+    next(error)
+  }
+})
+
+/** How far back the Past list on the Events tab reaches. */
+const PAST_EVENTS_MS = 14 * 24 * 60 * 60 * 1000
+
+/**
+ * Saved events that have ended in the last 14 days, newest first, with this user's
+ * attendance answer. Sample events are left out: they move to their next showing
+ * once they pass, so there is nothing real to have attended.
+ */
+app.get('/api/my-events/past', async (req, res, next) => {
+  try {
+    const sessionId = `${req.query.sessionId ?? ''}`.trim()
+    if (!sessionId) {
+      res.status(400).json({ message: 'sessionId is required' })
+      return
+    }
+    const now = Date.now()
+    const events = await all(
+      `SELECT e.*, a.status AS attendance_status
+       FROM events e
+       LEFT JOIN user_event_attendance a
+         ON a.event_id = e.id AND a.session_id = ?
+       WHERE e.id IN (
+           SELECT event_id FROM user_interactions
+           WHERE session_id = ? AND action IN ('like', 'attended')
+         )
+         AND e.id LIKE 'evt_%'
+         AND e.ends_at <= ?
+         AND e.ends_at > ?
+       ORDER BY e.starts_at DESC`,
+      [sessionId, sessionId, new Date(now).toISOString(), new Date(now - PAST_EVENTS_MS).toISOString()],
     )
     res.json({ events })
   } catch (error) {
