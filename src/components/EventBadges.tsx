@@ -23,9 +23,7 @@ export function EventBadges({ event }: { event: EventItem }) {
   return (
     <div className="chip-row">
       {distance ? (
-        <p className="chip chip-distance">
-          <span aria-hidden>📍</span> {distance}
-        </p>
+        <p className="chip chip-distance">{distance} away</p>
       ) : null}
       <p className="chip">{categoryLabel(event.category)}</p>
     </div>

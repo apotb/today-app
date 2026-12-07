@@ -46,7 +46,7 @@ export function VibeChips({ selected, onChange }: Props) {
             aria-pressed={on}
             onClick={() => toggle(vibe.id)}
           >
-            <span aria-hidden>{vibe.icon}</span> {vibe.label}
+            {vibe.label}
           </button>
         )
       })}

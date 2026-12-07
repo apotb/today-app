@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { flushSync } from 'react-dom'
 import { motion, useAnimation, useMotionValue, useTransform, type PanInfo } from 'framer-motion'
 import type { EventItem } from '../types/models'
-import { formatDateTime12h, formatPrice } from '../lib/format'
+import { formatEventWhen, formatVenueAndPrice } from '../lib/format'
 import type { ExpandOrigin } from './EventExpandPage'
 import { AgeCornerBadge } from './AgeCornerBadge'
 import { EventBadges } from './EventBadges'
@@ -175,7 +175,7 @@ export function SwipeCard({
       left: rect.left,
       width: rect.width,
       height: rect.height,
-      radius: 18,
+      radius: 14,
       imageHeight: image?.height ?? rect.height * 0.55,
       fadeContent: false,
     }
@@ -263,10 +263,10 @@ export function SwipeCard({
       transition={{ type: 'spring', stiffness: 250, damping: 22 }}
     >
       <motion.div className="swipe-badge like" style={{ opacity: likeOpacity }}>
-        LIKE
+        Let&apos;s go
       </motion.div>
       <motion.div className="swipe-badge nope" style={{ opacity: nopeOpacity }}>
-        NOPE
+        Not today
       </motion.div>
       <div className="card-image-wrap">
         {!imageReady ? (
@@ -339,12 +339,13 @@ export function SwipeCard({
         <AgeCornerBadge ageMin={event.age_min} />
       </div>
       <div className="card-body" style={{ opacity: imageReady ? 1 : 0 }}>
-        <EventBadges event={event} />
+        <p className="card-when">{formatEventWhen(event.starts_at)}</p>
         <h2 className="card-title">{event.title}</h2>
-        <p>{formatDateTime12h(event.starts_at)}</p>
-        <p>{event.location}</p>
-        <p>{formatPrice(event.cost)}</p>
-        <p className="description description-preview">{event.description}</p>
+        <p className="card-where">{formatVenueAndPrice(event.location, event.cost)}</p>
+        <EventBadges event={event} />
+        {event.description ? (
+          <p className="description description-preview">{event.description}</p>
+        ) : null}
       </div>
       {introHint === 'right' ? (
         <div className="tutorial-bubble tutorial-bubble-like" role="status">

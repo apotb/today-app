@@ -66,9 +66,6 @@ export function PreferenceQuiz({ onSubmit }: Props) {
                     onClick={() => toggle(category.id)}
                     disabled={saving}
                   >
-                    <span className="emoji" aria-hidden="true">
-                      {category.icon}
-                    </span>
                     <span className="category-name">{category.name}</span>
                     <span className={`category-check ${active ? 'on' : ''}`} aria-hidden="true">
                       <svg width="12" height="12" viewBox="0 0 12 12" fill="none">

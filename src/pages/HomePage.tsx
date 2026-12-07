@@ -166,7 +166,7 @@ export function HomePage({ active }: { active: boolean }) {
       left: rect.left,
       width: rect.width,
       height: rect.height,
-      radius: 18,
+      radius: 14,
       imageHeight: image?.height ?? rect.height * 0.55,
       fadeContent: false,
     }

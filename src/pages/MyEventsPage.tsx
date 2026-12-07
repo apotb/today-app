@@ -3,7 +3,7 @@ import { api } from '../api/client'
 import { EventCalendar } from '../components/EventCalendar'
 import { EventExpandPage, type ExpandOrigin } from '../components/EventExpandPage'
 import { CALENDAR_WINDOW_MS, eventEndMs } from '../lib/calendarLayout'
-import { formatDateTime12h } from '../lib/format'
+import { formatEventWhen } from '../lib/format'
 import { getSessionId } from '../lib/session'
 import type { EventItem } from '../types/models'
 import {
@@ -358,7 +358,7 @@ function PastEvents({
             <div className="past-info">
               <p className="past-title">{event.title}</p>
               <p className="status past-meta">
-                {formatDateTime12h(event.starts_at)} · {event.location}
+                {formatEventWhen(event.starts_at)} · {event.location}
               </p>
             </div>
             <div className="attendance-actions" role="group" aria-label={`Did you go to ${event.title}?`}>
