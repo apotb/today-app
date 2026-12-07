@@ -2,7 +2,7 @@ import './env.js'
 import express from 'express'
 import cors from 'cors'
 import { z } from 'zod'
-import { all, get, initDb, run } from './db.js'
+import { all, get, initDb, refreshSampleEvents, run } from './db.js'
 import { fetchExternalEvents } from './eventsProvider.js'
 import { CATEGORY_TAGS } from './categoryTags.js'
 import { haversineMiles, toMiles } from './geo.js'
@@ -479,6 +479,29 @@ app.get('/api/events/discover', async (req, res, next) => {
     const radiusMiles = toMiles(radius, unit)
 
     const { from, to } = getWindow()
+
+    // The events table holds every user's area, so only keep events near this user.
+    // Events without coordinates can't be placed, so they're only shown when the
+    // request has no location (or they're the built-in sample events).
+    const isNearUser = (event) => {
+      if (!hasUserLocation) return true
+      const d = haversineMiles(userLat, userLon, event.latitude, event.longitude)
+      return d != null && d <= radiusMiles
+    }
+
+    // Sample events are only a fallback: show them only when this area has no real
+    // events at all in the window. Swiped events still count as real, so swiping
+    // through every real event doesn't bring the samples back.
+    const realEventsInWindow = await all(
+      `SELECT latitude, longitude FROM events
+       WHERE starts_at BETWEEN ? AND ? AND id LIKE 'evt_%'`,
+      [from, to],
+    )
+    const areaHasRealEvents = realEventsInWindow.some(isNearUser)
+    // The samples move to their next showing once they've passed, so the fallback
+    // still has events on a server that has been running for days.
+    if (!areaHasRealEvents) await refreshSampleEvents()
+
     const events = await all(
       `SELECT e.*
        FROM events e
@@ -535,25 +558,6 @@ app.get('/api/events/discover', async (req, res, next) => {
       if (row.status === 'attended') scoreByCategory.set(row.category, current + row.count * 3)
       if (row.status === 'missed') scoreByCategory.set(row.category, current - row.count)
     }
-
-    // The events table holds every user's area, so only keep events near this user.
-    // Events without coordinates can't be placed, so they're only shown when the
-    // request has no location (or they're the built-in sample events).
-    const isNearUser = (event) => {
-      if (!hasUserLocation) return true
-      const d = haversineMiles(userLat, userLon, event.latitude, event.longitude)
-      return d != null && d <= radiusMiles
-    }
-
-    // Sample events are only a fallback: show them only when this area has no real
-    // events at all in the window. Swiped events still count as real, so swiping
-    // through every real event doesn't bring the samples back.
-    const realEventsInWindow = await all(
-      `SELECT latitude, longitude FROM events
-       WHERE starts_at BETWEEN ? AND ? AND id LIKE 'evt_%'`,
-      [from, to],
-    )
-    const areaHasRealEvents = realEventsInWindow.some(isNearUser)
 
     const nearby = events.filter((event) =>
       event.id.startsWith('seed-') ? !areaHasRealEvents : isNearUser(event),
