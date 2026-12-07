@@ -58,6 +58,8 @@ export function SettingsPage() {
     try {
       const location = await requestBrowserLocation()
       saveStoredLocation(location)
+      // Home keeps showing the old area's deck until it reloads for the new location.
+      dispatchFeedRefresh()
       setError('')
       setConfirmation('location')
     } catch (e) {
