@@ -71,7 +71,6 @@ summary,
 .brand,
 h1,
 .settings-panel h2,
-.calendar-day h3,
 .first-like-blocker-title {
   font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-stretch: 100%;
@@ -818,32 +817,6 @@ a {
   margin: 0 0 12px;
 }
 
-.feed-meta {
-  width: min(560px, 100%);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-
-.cards-progress {
-  width: min(560px, 100%);
-  height: 10px;
-  border-radius: 999px;
-  background: #e6edf9;
-  overflow: hidden;
-  margin-bottom: 12px;
-  border: 1px solid #dbe3f2;
-}
-
-.cards-progress-bar {
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #00b100, #2fd66e);
-  transition: width 260ms ease;
-}
-
 .skeleton-card {
   cursor: default;
 }
@@ -926,12 +899,6 @@ a {
   color: #10213f;
 }
 
-.events-loading-sub {
-  margin: 0;
-  font-size: 0.9rem;
-  color: #6b7b94;
-}
-
 .spinner {
   width: 40px;
   height: 40px;
@@ -1010,26 +977,6 @@ a {
   gap: 1rem;
   max-width: 22rem;
   margin: 0 auto;
-}
-
-.location-step .location-divider {
-  font-size: 0.85rem;
-  color: #506080;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-
-.location-step .zip-inline {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  justify-content: center;
-  width: 100%;
-}
-
-.location-step .zip-inline .input {
-  flex: 1 1 140px;
-  min-width: 140px;
 }
 
 .large {
@@ -1888,14 +1835,6 @@ a {
   font-size: 0.8rem;
 }
 
-.input {
-  min-width: 170px;
-  padding: 10px 12px;
-  border: 1px solid #d6deee;
-  border-radius: 10px;
-  font: inherit;
-}
-
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -1904,19 +1843,6 @@ a {
   display: grid;
   place-items: center;
   padding: 20px;
-}
-
-.modal {
-  width: min(560px, 100%);
-  background: #fff;
-  border-radius: 16px;
-  padding: 18px;
-}
-
-.modal-scroll {
-  max-height: min(90dvh, 880px);
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
 }
 
 .modal-calendar-actions {
@@ -1951,24 +1877,6 @@ a.modal-cal-btn {
   color: #506080;
   margin: 0 0 12px;
   line-height: 1.35;
-}
-
-.event-detail-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 8px 14px;
-  margin: 10px 0 8px;
-}
-
-.event-detail-grid p {
-  margin: 0;
-}
-
-.modal img {
-  width: 100%;
-  height: 220px;
-  object-fit: cover;
-  border-radius: 10px;
 }
 
 /* The photo sets visibility itself, so hiding only the card leaves that image on screen. */
