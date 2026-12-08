@@ -488,16 +488,40 @@ a {
   color: #00b100;
 }
 
-.swipe-badge {
+/* While dragging, the whole card washes green or red and a big stamp says
+   which way it's going. Both fade in with the drag (SwipeCard). */
+.swipe-wash {
   position: absolute;
-  z-index: 6;
-  top: 22px;
-  padding: 4px 10px 3px;
-  border-radius: 6px;
-  border: 3px solid;
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow: 0 4px 12px rgba(23, 21, 15, 0.25);
-  font-size: 1.6rem;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.swipe-wash.like {
+  background: linear-gradient(160deg, rgba(0, 177, 0, 0.42), rgba(0, 116, 0, 0.55));
+}
+
+.swipe-wash.nope {
+  background: linear-gradient(200deg, rgba(207, 44, 44, 0.4), rgba(140, 24, 24, 0.52));
+}
+
+.swipe-stamps {
+  position: absolute;
+  inset: 0 0 18% 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.swipe-badge {
+  grid-area: 1 / 1;
+  padding: 0.12em 0.32em 0.06em;
+  border-radius: 0.2em;
+  border: 0.09em solid;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 10px 30px rgba(23, 21, 15, 0.35);
+  font-size: clamp(2.2rem, 14cqw, 4.5rem);
   line-height: 1;
   text-transform: uppercase;
   white-space: nowrap;
@@ -505,17 +529,13 @@ a {
 }
 
 .swipe-badge.like {
-  left: 16px;
   color: #008a00;
   border-color: #00b100;
-  transform: rotate(-10deg);
 }
 
 .swipe-badge.nope {
-  right: 16px;
   color: #cf2c2c;
   border-color: #cf2c2c;
-  transform: rotate(10deg);
 }
 
 .card-image {
@@ -798,6 +818,8 @@ a {
   flex-direction: column;
   width: 100%;
   position: relative;
+  /* The swipe stamps size to the deck's width. */
+  container-type: inline-size;
 }
 
 /* Cards under the top one (DeckUnder). The nearest shows the next event,

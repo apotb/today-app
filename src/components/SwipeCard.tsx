@@ -5,6 +5,7 @@ import type { EventItem } from '../types/models'
 import { formatEventWhen, formatVenueAndPrice } from '../lib/format'
 import type { ExpandOrigin } from './EventExpandPage'
 import { AgeCornerBadge } from './AgeCornerBadge'
+import { burstConfetti } from '../lib/confetti'
 import { EventBadges } from './EventBadges'
 
 type IntroHint = 'right' | 'left' | 'up' | null
@@ -69,6 +70,9 @@ export function SwipeCard({
   const rotate = useTransform(x, [-220, 0, 220], [-10, 0, 10])
   const likeOpacity = useTransform(x, [20, SWIPE_THRESHOLD], [0, 1])
   const nopeOpacity = useTransform(x, [-20, -SWIPE_THRESHOLD], [0, 1])
+  // The stamp grows in as the card is dragged, and a little past the threshold.
+  const likeScale = useTransform(x, [20, SWIPE_THRESHOLD, 240], [0.55, 1, 1.08])
+  const nopeScale = useTransform(x, [-20, -SWIPE_THRESHOLD, -240], [0.55, 1, 1.08])
   // The card lifts off the deck as it is dragged. At rest this matches the
   // .swipe-card shadow in index.css.
   const boxShadow = useTransform([x, y], ([dx, dy]: number[]) => {
@@ -149,6 +153,17 @@ export function SwipeCard({
       setAnimating(true)
       const targetX = direction === 'right' ? 420 : -420
       const targetRotate = direction === 'right' ? 14 : -14
+      if (direction === 'right') {
+        // A wide cone from most of the card's right edge (where it sits at rest), up and across it.
+        const rect = articleRef.current?.getBoundingClientRect()
+        if (rect) {
+          burstConfetti(rect.right - x.get(), rect.top - y.get() + rect.height * 0.55, {
+            aimDeg: -150,
+            spreadDeg: 95,
+            originHeight: rect.height * 0.7,
+          })
+        }
+      }
       try {
         await controls.start({
           x: targetX,
@@ -262,128 +277,135 @@ export function SwipeCard({
     .join(' ')
 
   return (
-    <motion.article
-      ref={articleRef}
-      className={cardClass}
-      style={{ x, y, rotate, boxShadow }}
-      drag={inputLocked ? false : true}
-      dragDirectionLock
-      onDragStart={() => {
-        dragAxis.current = null
-      }}
-      onDirectionLock={(axis) => {
-        dragAxis.current = axis
-      }}
-      // Pulling down does nothing, so the card only gives a little that way.
-      dragElastic={{ left: 0.88, right: 0.88, top: 0.88, bottom: 0.15 }}
-      dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
-      onDragEnd={handleDragEnd}
-      whileTap={introActive ? undefined : { cursor: 'grabbing' }}
-      initial={{ opacity: 1, scale: 1 }}
-      animate={controls}
-      exit={{ opacity: 0, x: 200 }}
-      transition={{ type: 'spring', stiffness: 250, damping: 22 }}
-    >
-      <motion.div className="swipe-badge like" style={{ opacity: likeOpacity }}>
-        Let&apos;s go
-      </motion.div>
-      <motion.div className="swipe-badge nope" style={{ opacity: nopeOpacity }}>
-        Not today
-      </motion.div>
-      <div className="card-image-wrap">
-        {!imageReady ? (
-          <div className="card-image-skeleton shimmer" aria-busy="true" aria-label="Loading image" />
-        ) : null}
-        <img
-          key={`${event.id}:${event.image_url}`}
-          src={event.image_url}
-          alt={event.title}
-          className="card-image"
-          draggable={false}
-          onDragStart={(dragEvent) => dragEvent.preventDefault()}
-          style={{
-            opacity: imageReady ? 1 : 0,
-            visibility: imageReady ? 'visible' : 'hidden',
-          }}
-          decoding="async"
-          fetchPriority="high"
-          onLoad={() => setImageReady(true)}
-          onError={() => setImageReady(true)}
-        />
-        <div className="image-gradient" />
-        {onOpenDetails ? (
-          <button
-            type="button"
-            className="card-details-btn"
-            aria-label="Show details"
-            onPointerDown={(pointerEvent) => pointerEvent.stopPropagation()}
-            onClick={openDetails}
-            disabled={introActive}
-          >
-            <ChevronUp />
-          </button>
-        ) : null}
-        {showDesktopNav ? (
-          <div className="image-nav" aria-hidden="false">
+    <>
+      {/* The stamp stays in the middle of the deck while the card slides under it. */}
+      <div className="swipe-stamps" aria-hidden="true">
+        <motion.div className="swipe-badge like" style={{ opacity: likeOpacity, scale: likeScale, rotate: -12 }}>
+          Let&apos;s go
+        </motion.div>
+        <motion.div className="swipe-badge nope" style={{ opacity: nopeOpacity, scale: nopeScale, rotate: 12 }}>
+          Not today
+        </motion.div>
+      </div>
+      <motion.article
+        ref={articleRef}
+        className={cardClass}
+        style={{ x, y, rotate, boxShadow }}
+        drag={inputLocked ? false : true}
+        dragDirectionLock
+        onDragStart={() => {
+          dragAxis.current = null
+        }}
+        onDirectionLock={(axis) => {
+          dragAxis.current = axis
+        }}
+        // Pulling down does nothing, so the card only gives a little that way.
+        dragElastic={{ left: 0.88, right: 0.88, top: 0.88, bottom: 0.15 }}
+        dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
+        onDragEnd={handleDragEnd}
+        whileTap={introActive ? undefined : { cursor: 'grabbing' }}
+        initial={{ opacity: 1, scale: 1 }}
+        animate={controls}
+        exit={{ opacity: 0, x: 200 }}
+        transition={{ type: 'spring', stiffness: 250, damping: 22 }}
+      >
+        <motion.div className="swipe-wash like" style={{ opacity: likeOpacity }} />
+        <motion.div className="swipe-wash nope" style={{ opacity: nopeOpacity }} />
+        <div className="card-image-wrap">
+          {!imageReady ? (
+            <div className="card-image-skeleton shimmer" aria-busy="true" aria-label="Loading image" />
+          ) : null}
+          <img
+            key={`${event.id}:${event.image_url}`}
+            src={event.image_url}
+            alt={event.title}
+            className="card-image"
+            draggable={false}
+            onDragStart={(dragEvent) => dragEvent.preventDefault()}
+            style={{
+              opacity: imageReady ? 1 : 0,
+              visibility: imageReady ? 'visible' : 'hidden',
+            }}
+            decoding="async"
+            fetchPriority="high"
+            onLoad={() => setImageReady(true)}
+            onError={() => setImageReady(true)}
+          />
+          <div className="image-gradient" />
+          {onOpenDetails ? (
             <button
               type="button"
-              className="image-nav-btn left"
-              onClick={() => void triggerSwipe('left')}
-              aria-label="Dislike (left arrow)"
-              title="Dislike (←)"
-              disabled={inputLocked}
+              className="card-details-btn"
+              aria-label="Show details"
+              onPointerDown={(pointerEvent) => pointerEvent.stopPropagation()}
+              onClick={openDetails}
+              disabled={introActive}
             >
-              <span className="image-nav-glyph" aria-hidden="true">
-                ‹
-              </span>
+              <ChevronUp />
             </button>
-            <button
-              type="button"
-              className="image-nav-btn right"
-              onClick={() => void triggerSwipe('right')}
-              aria-label="Like (right arrow)"
-              title="Like (→)"
-              disabled={inputLocked}
-            >
-              <span className="image-nav-glyph" aria-hidden="true">
-                ›
-              </span>
-            </button>
+          ) : null}
+          {showDesktopNav ? (
+            <div className="image-nav" aria-hidden="false">
+              <button
+                type="button"
+                className="image-nav-btn left"
+                onClick={() => void triggerSwipe('left')}
+                aria-label="Dislike (left arrow)"
+                title="Dislike (←)"
+                disabled={inputLocked}
+              >
+                <span className="image-nav-glyph" aria-hidden="true">
+                  ‹
+                </span>
+              </button>
+              <button
+                type="button"
+                className="image-nav-btn right"
+                onClick={() => void triggerSwipe('right')}
+                aria-label="Like (right arrow)"
+                title="Like (→)"
+                disabled={inputLocked}
+              >
+                <span className="image-nav-glyph" aria-hidden="true">
+                  ›
+                </span>
+              </button>
+            </div>
+          ) : null}
+          {!deckLayout ? (
+            showDesktopNav ? (
+              <div className="swipe-hint">Use ← / → keys or click arrows · Swipe up for details</div>
+            ) : (
+              <div className="swipe-hint swipe-hint-mobile">Swipe up for details</div>
+            )
+          ) : null}
+          <AgeCornerBadge ageMin={event.age_min} />
+        </div>
+        <div className="card-body" style={{ opacity: imageReady ? 1 : 0 }}>
+          <p className="card-when">{formatEventWhen(event.starts_at)}</p>
+          <h2 className="card-title">{event.title}</h2>
+          <p className="card-where">{formatVenueAndPrice(event.location, event.cost)}</p>
+          <EventBadges event={event} />
+          {event.description ? (
+            <p className="description description-preview">{event.description}</p>
+          ) : null}
+        </div>
+        {introHint === 'right' ? (
+          <div className="tutorial-bubble tutorial-bubble-like" role="status">
+            Swipe right if you&apos;re interested
           </div>
         ) : null}
-        {!deckLayout ? (
-          showDesktopNav ? (
-            <div className="swipe-hint">Use ← / → keys or click arrows · Swipe up for details</div>
-          ) : (
-            <div className="swipe-hint swipe-hint-mobile">Swipe up for details</div>
-          )
+        {introHint === 'left' ? (
+          <div className="tutorial-bubble tutorial-bubble-nope" role="status">
+            Swipe left if you&apos;re not
+          </div>
         ) : null}
-        <AgeCornerBadge ageMin={event.age_min} />
-      </div>
-      <div className="card-body" style={{ opacity: imageReady ? 1 : 0 }}>
-        <p className="card-when">{formatEventWhen(event.starts_at)}</p>
-        <h2 className="card-title">{event.title}</h2>
-        <p className="card-where">{formatVenueAndPrice(event.location, event.cost)}</p>
-        <EventBadges event={event} />
-        {event.description ? (
-          <p className="description description-preview">{event.description}</p>
+        {introHint === 'up' ? (
+          <div className="tutorial-bubble tutorial-bubble-details" role="status">
+            Swipe up for details
+          </div>
         ) : null}
-      </div>
-      {introHint === 'right' ? (
-        <div className="tutorial-bubble tutorial-bubble-like" role="status">
-          Swipe right if you&apos;re interested
-        </div>
-      ) : null}
-      {introHint === 'left' ? (
-        <div className="tutorial-bubble tutorial-bubble-nope" role="status">
-          Swipe left if you&apos;re not
-        </div>
-      ) : null}
-      {introHint === 'up' ? (
-        <div className="tutorial-bubble tutorial-bubble-details" role="status">
-          Swipe up for details
-        </div>
-      ) : null}
-    </motion.article>
+      </motion.article>
+    </>
   )
 }
