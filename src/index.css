@@ -76,6 +76,7 @@ h1,
 .past-title,
 .settings-panel h2,
 .settings-reset-dialog h2,
+.showtime-sheet h2,
 .first-like-blocker-title,
 .swipe-badge {
   font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -1982,6 +1983,139 @@ a {
   display: grid;
   place-items: center;
   padding: 20px;
+}
+
+/* Showtime picker: which showings of a liked event to save. A sheet from the
+   bottom on phones, a centered dialog on wider screens. Sits above the details page. */
+.showtime-backdrop {
+  z-index: 90;
+  align-items: end;
+  padding: 0;
+}
+
+.showtime-sheet {
+  width: 100%;
+  max-height: 80dvh;
+  overflow-y: auto;
+  background: #fff;
+  border-radius: 18px 18px 0 0;
+  padding: 20px 20px calc(18px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -12px 40px rgba(23, 21, 15, 0.22);
+}
+
+@media (min-width: 600px) {
+  .showtime-backdrop {
+    align-items: center;
+    padding: 20px;
+  }
+
+  .showtime-sheet {
+    width: min(420px, 100%);
+    border-radius: 16px;
+    padding-bottom: 18px;
+    box-shadow: 0 16px 40px rgba(23, 21, 15, 0.22);
+  }
+}
+
+.showtime-sheet h2 {
+  margin: 0 0 2px;
+  font-size: 1.45rem;
+  color: #17150f;
+}
+
+.showtime-event {
+  margin: 0 0 14px;
+  color: #625d52;
+  font-size: 0.92rem;
+  line-height: 1.35;
+}
+
+.showtime-days {
+  display: flex;
+  flex-direction: column;
+}
+
+.showtime-day {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid #efebe3;
+}
+
+.showtime-day-label {
+  flex: 0 0 104px;
+  padding-top: 8px;
+  font-weight: 700;
+  font-size: 0.95rem;
+  color: #17150f;
+}
+
+.showtime-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.showtime-chip {
+  border: 1.5px solid #dcd6c9;
+  background: #fff;
+  color: #17150f;
+  padding: 8px 14px;
+  border-radius: 8px;
+  box-shadow: 0 1px 0 rgba(23, 21, 15, 0.08);
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.showtime-chip:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+.showtime-chip.active {
+  background: #00b100;
+  border-color: #00b100;
+  color: #fff;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.14), 0 1px 2px rgba(0, 116, 0, 0.3);
+}
+
+.showtime-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.showtime-actions .btn {
+  flex: 1;
+  min-height: 46px;
+}
+
+.showtime-actions .btn-primary:disabled {
+  background: #b9dcb9;
+  box-shadow: none;
+  cursor: default;
+}
+
+/* Every showing, on the details page of an event that has several. */
+.event-expand-showings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.event-expand-showings li {
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: #efebe3;
+  color: #3b3830;
+  font-size: 0.82rem;
+  font-weight: 600;
 }
 
 .modal-calendar-actions {

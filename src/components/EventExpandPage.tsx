@@ -8,7 +8,7 @@ import {
   type AnimationPlaybackControlsWithThen,
 } from 'framer-motion'
 import type { EventItem } from '../types/models'
-import { formatEventWhen, formatPrice, formatVenueAndPrice } from '../lib/format'
+import { formatCardWhen, formatEventWhen, formatPrice, formatVenueAndPrice } from '../lib/format'
 import { useIsDesktop } from '../lib/useIsDesktop'
 import { appleCalendarUrl, googleCalendarUrl } from '../lib/calendarLinks'
 import { directionsUrl, eventPageLabel, eventPageUrl, shareEvent } from '../lib/eventActions'
@@ -567,11 +567,18 @@ export function EventExpandPage({
           className={onSwipe ? 'event-expand-body has-actions' : 'event-expand-body'}
           style={{ opacity: bodyOpacity }}
         >
-          <p className="card-when">{formatEventWhen(event.starts_at)}</p>
+          <p className="card-when">{formatCardWhen(event)}</p>
           <h2 id="event-expand-title" className="event-expand-title">
             {event.title}
           </h2>
           <p className="card-where">{formatVenueAndPrice(event.location, event.cost)}</p>
+          {event.showings && event.showings.length > 1 ? (
+            <ul className="event-expand-showings" aria-label="Showings">
+              {event.showings.map((showing) => (
+                <li key={showing.id}>{formatEventWhen(showing.starts_at)}</li>
+              ))}
+            </ul>
+          ) : null}
           <EventBadges event={event} />
           {event.description ? (
             <div className="event-expand-desc">

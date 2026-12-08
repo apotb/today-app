@@ -5,7 +5,7 @@ Today is a full-stack local event discovery app with a Tinder-style swipe interf
 ## How it works
 
 1. **Onboarding:** the user allows location and picks interest categories.
-2. **Home:** a swipe deck of events in the next 48 hours within the user's radius. Swipe right to save, left to skip, up for details. Each swipe updates the ranking and reorders the cards still in the deck.
+2. **Home:** a swipe deck of events in the next 48 hours within the user's radius. Swipe right to save, left to skip, up for details. Each swipe updates the ranking and reorders the cards still in the deck. An event with several showings in the window (same series) is one card that shows the range of days and the time, or "Varying times". Swiping it right asks which showings to save, and each one picked goes on the calendar at its own time; swiping it left skips them all.
 3. **My Events:** an hour-by-hour calendar of saved events for the next 48 hours. Tap an event for details and add-to-calendar links, or its ✕ to remove it (this undoes the like, so the event returns to the Home deck). The **Past** view lists saved events from the last 14 days with "I went" and "Didn't go" buttons; the answers feed the ranking. A "Remind me" prompt turns on browser notifications for saved events starting within 3 hours (web only, while the app is open).
 4. **Settings:** change location, distance unit (miles or km), radius, age-restricted events, and reminders, force a fresh event refresh, or reset account data and start over.
 
@@ -24,7 +24,7 @@ There are no accounts yet. Each browser gets a random session id stored in `loca
 2. If that area (location rounded to ~1 km, plus radius) was synced in the last **30 minutes**, the server skips the provider call and reuses stored events.
 3. Otherwise it fetches from Ticketmaster, normalizes the results, and merges duplicates (same title and venue around the same time). Each event gets a stable `evt_...` id.
 4. Events are upserted into the shared `events` table. Events that have ended and that nobody swiped on are pruned. Events with swipes are kept so saved events and swipe history aren't lost.
-5. `GET /api/events/discover` returns upcoming events within the user's radius that they haven't swiped on yet, ranked for that user. The built-in sample events only appear when there are no real events near the user at all.
+5. `GET /api/events/discover` returns upcoming events within the user's radius that they haven't swiped on yet, ranked for that user. Once a user swipes on one showing of an event, its other showings within 3 days are left out too. The built-in sample events only appear when there are no real events near the user at all.
 
 ### Ranking
 
@@ -76,7 +76,7 @@ Base URL locally: `http://localhost:4000/api`
 | `POST /account/reset` | Delete this session's preferences, swipes, attendance, and taste scores: `{ sessionId }`. Shared events stay. |
 | `POST /events/sync` | Fetch events for an area: `{ sessionId, location: { latitude, longitude }, radius, unit, force? }`. Returns `cached: true` when the area was synced in the last 30 minutes; `force: true` skips the cache. |
 | `GET /events/discover` | Ranked feed. Query: `sessionId`, `latitude`, `longitude`, `radius`, `unit` (`miles` or `km`, default 25 miles). |
-| `POST /interactions` | Save a swipe: `{ sessionId, eventId, action: "like" \| "dislike" }`. |
+| `POST /interactions` | Save a swipe: `{ sessionId, eventId, action: "like" \| "dislike" }`. Send `eventIds` (an array) in place of `eventId` to save several showings of one event in one swipe; taste scores count it once. |
 | `POST /interactions/undo` | Undo a swipe (same body as `/interactions`). The event returns to the feed and its taste scores are reversed. |
 | `POST /attendance` | Save attendance: `{ sessionId, eventId, status: "attended" \| "missed" }`. Changing the answer reverses the earlier answer's taste scores. |
 | `GET /events/:eventId` | Single event. |

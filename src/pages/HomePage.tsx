@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/client'
 import { EventExpandPage, type ExpandOrigin } from '../components/EventExpandPage'
 import { SwipeCard } from '../components/SwipeCard'
+import { ShowtimePicker } from '../components/ShowtimePicker'
 import { DECK_MAX_DEPTH, DECK_STEP, DeckUnder } from '../components/DeckUnder'
 import { useNavigationHints } from '../components/NavigationHintsContext'
 import { FEED_REFRESH_EVENT } from '../lib/feedEvents'
@@ -24,6 +25,30 @@ const seriesDedupeKey = (event: EventItem) => {
   return `f:${event.title.trim().toLowerCase()}|${event.location.trim().toLowerCase()}`
 }
 
+/**
+ * One card per event: showings of the same series become a single card in the
+ * place of the highest-ranked one, with every showing listed soonest first.
+ */
+const groupShowings = (list: EventItem[]): EventItem[] => {
+  const groups = new Map<string, EventItem[]>()
+  for (const event of list) {
+    const key = seriesDedupeKey(event)
+    const group = groups.get(key)
+    if (group) group.push(event)
+    else groups.set(key, [event])
+  }
+  return [...groups.values()].map(([first, ...rest]) => {
+    if (rest.length === 0) return { ...first, showings: undefined }
+    const showings = [first, ...rest].sort(
+      (a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime(),
+    )
+    return { ...first, showings }
+  })
+}
+
+/** Thrown when the user backs out of the showtime picker, so the card goes back. */
+class SwipeCancelled extends Error {}
+
 export function HomePage({ active }: { active: boolean }) {
   const { notifyFirstLike, setSwipeTutorialActive } = useNavigationHints()
   const [events, setEvents] = useState<EventItem[]>([])
@@ -44,14 +69,21 @@ export function HomePage({ active }: { active: boolean }) {
   // The most recent swipe and the cards it took off the deck, so it can be undone.
   const [lastSwipe, setLastSwipe] = useState<{
     action: 'like' | 'dislike'
+    /** The events the swipe was saved on (the picked showings for a like). */
+    eventIds: string[]
     removed: EventItem[]
+  } | null>(null)
+  // The open showtime picker, and how to answer the swipe waiting on it.
+  const [picking, setPicking] = useState<{
+    event: EventItem
+    resolve: (eventIds: string[] | null) => void
   } | null>(null)
   const [undoing, setUndoing] = useState(false)
   const isDesktop = useIsDesktop()
   // Bumps on every deck load, swipe, and undo so a slow discover response cannot
   // overwrite a newer order.
   const rankGen = useRef(0)
-  // Other showtimes of a liked series stay hidden until that like is undone or the deck reloads.
+  // Other showtimes of a swiped series stay hidden until that swipe is undone or the deck reloads.
   const hiddenSeries = useRef(new Set<string>())
 
   useEffect(() => {
@@ -124,7 +156,7 @@ export function HomePage({ active }: { active: boolean }) {
       ),
     [vibes, loadedAtMs, showAge18, showAge21],
   )
-  const visibleEvents = useMemo(() => toDeck(events), [events, toDeck])
+  const visibleEvents = useMemo(() => groupShowings(toDeck(events)), [events, toDeck])
   const current = visibleEvents[0]
   const deckDepth = Math.min(visibleEvents.length - 1, DECK_MAX_DEPTH)
 
@@ -178,8 +210,19 @@ export function HomePage({ active }: { active: boolean }) {
     const target = event ?? current
     if (!target) return
     const action = direction === 'right' ? 'like' : 'dislike'
+    // A like on an event with several showings asks which ones. A skip covers them all.
+    let eventIds = [target.id]
+    if (direction === 'right' && target.showings && target.showings.length > 1) {
+      const showings = target.showings
+      const picked = await new Promise<string[] | null>((resolve) =>
+        setPicking({ event: { ...target, showings }, resolve }),
+      )
+      setPicking(null)
+      if (!picked) throw new SwipeCancelled()
+      eventIds = picked
+    }
     try {
-      await api.submitInteraction(getSessionId(), target.id, action)
+      await api.submitInteraction(getSessionId(), eventIds.length === 1 ? eventIds[0] : eventIds, action)
     } catch (e) {
       setSwipeError("Couldn't save that swipe. Check your connection and try again.")
       // Rethrow so SwipeCard animates the card back into place.
@@ -189,18 +232,18 @@ export function HomePage({ active }: { active: boolean }) {
     if (direction === 'right') notifyFirstLike()
 
     // Remove by id rather than position: with vibes on, the card shown isn't
-    // necessarily the first event in the full list. A like also removes other
-    // showtimes of the same series.
-    const likedKey = direction === 'right' ? seriesDedupeKey(target) : null
-    if (likedKey) hiddenSeries.current.add(likedKey)
+    // necessarily the first event in the full list. Every showing of the event goes,
+    // including ones a vibe filter hid from the card.
+    const swipedKey = seriesDedupeKey(target)
+    hiddenSeries.current.add(swipedKey)
     const removed = [
       target,
-      ...events.filter((e) => e.id !== target.id && likedKey && seriesDedupeKey(e) === likedKey),
+      ...events.filter((e) => e.id !== target.id && seriesDedupeKey(e) === swipedKey),
     ]
     const removedIds = new Set(removed.map((e) => e.id))
     const nextEvents = events.filter((e) => !removedIds.has(e.id))
     setEvents(nextEvents)
-    setLastSwipe({ action, removed })
+    setLastSwipe({ action, eventIds, removed })
     // The card now on screen stays there. The refreshed ranking only reorders the
     // cards behind it, so the one that just appeared doesn't get swapped out.
     const nextVisible = toDeck(nextEvents)[0]
@@ -209,13 +252,11 @@ export function HomePage({ active }: { active: boolean }) {
 
   const undoLastSwipe = async () => {
     if (!lastSwipe || undoing) return
-    const [event] = lastSwipe.removed
+    const { eventIds } = lastSwipe
     setUndoing(true)
     try {
-      await api.undoInteraction(getSessionId(), event.id, lastSwipe.action)
-      if (lastSwipe.action === 'like') {
-        for (const restored of lastSwipe.removed) hiddenSeries.current.delete(seriesDedupeKey(restored))
-      }
+      await api.undoInteraction(getSessionId(), eventIds.length === 1 ? eventIds[0] : eventIds, lastSwipe.action)
+      for (const restored of lastSwipe.removed) hiddenSeries.current.delete(seriesDedupeKey(restored))
       const restoredIds = new Set(lastSwipe.removed.map((e) => e.id))
       // Put the cards back on top of the deck, the undone one first.
       setEvents((prev) => [...lastSwipe.removed, ...prev.filter((e) => !restoredIds.has(e.id))])
@@ -340,6 +381,13 @@ export function HomePage({ active }: { active: boolean }) {
             setCardConcealed(false)
           }}
           onSwipe={(direction) => swipe(direction, detail.event)}
+        />
+      ) : null}
+      {picking ? (
+        <ShowtimePicker
+          event={picking.event}
+          showings={picking.event.showings ?? [picking.event]}
+          onDone={picking.resolve}
         />
       ) : null}
     </div>

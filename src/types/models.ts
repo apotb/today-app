@@ -48,4 +48,9 @@ export type EventItem = {
   longitude?: number | null
   /** Miles from the location sent with discover. Used when coordinates are missing. */
   distanceMiles?: number | null
+  /**
+   * Home deck only: every showing of this event in the feed, soonest first, when
+   * there is more than one. The card stands for all of them.
+   */
+  showings?: EventItem[]
 }
