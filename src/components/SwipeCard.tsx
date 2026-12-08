@@ -25,6 +25,8 @@ type Props = {
   playIntro?: boolean
   /** Called only when the intro sequence finishes. Unmounting mid-sequence does not call this. */
   onIntroComplete?: () => void
+  /** While nothing is happening on screen, bounce the card now and then to hint at swipe-up. */
+  teaseIdle?: boolean
 }
 
 const SWIPE_THRESHOLD = 120
@@ -49,6 +51,15 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const nudgeSpring = { type: 'spring' as const, stiffness: 320, damping: 22 }
 const nudgeReturn = { duration: 0.28, ease: 'easeOut' as const }
 
+/** First idle bounce after this long with no taps, keys, or scrolling; then every TEASE_EVERY_MS. */
+const TEASE_AFTER_MS = 6000
+const TEASE_EVERY_MS = 10000
+/** Two small hops up: a hint that there's more above, not a swipe. */
+const teaseBounce = {
+  y: [0, -18, 0, -8, 0],
+  transition: { duration: 1.1, times: [0, 0.25, 0.5, 0.72, 1], ease: 'easeInOut' as const },
+}
+
 export function SwipeCard({
   event,
   onSwipe,
@@ -59,6 +70,7 @@ export function SwipeCard({
   detailsOpen,
   playIntro = false,
   onIntroComplete,
+  teaseIdle = false,
 }: Props) {
   const articleRef = useRef<HTMLElement>(null)
   // The axis a drag locked onto: sideways swipes stay level, and swipe-up stays straight.
@@ -146,6 +158,45 @@ export function SwipeCard({
       setIntroHint(null)
     }
   }, [playIntro, imageReady, controls, x, y])
+
+  // Idle tease. Any tap, key, or scroll stops a bounce in progress and restarts the wait,
+  // so a bounce never fights a drag or a swipe.
+  const canTease = teaseIdle && imageReady && !introActive && !animating && !detailsOpen && !concealed
+  useEffect(() => {
+    if (!canTease || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let bouncing = false
+    let cancelled = false
+    const schedule = (ms: number) => {
+      clearTimeout(timer)
+      timer = setTimeout(() => void bounce(), ms)
+    }
+    const bounce = async () => {
+      bouncing = true
+      await controls.start(teaseBounce)
+      bouncing = false
+      if (!cancelled) schedule(TEASE_EVERY_MS)
+    }
+    const onActivity = () => {
+      if (bouncing) {
+        controls.stop()
+        bouncing = false
+      }
+      schedule(TEASE_AFTER_MS)
+    }
+    const activity = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const
+    for (const type of activity) window.addEventListener(type, onActivity, { capture: true, passive: true })
+    schedule(TEASE_AFTER_MS)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      for (const type of activity) window.removeEventListener(type, onActivity, { capture: true })
+      if (bouncing) {
+        controls.stop()
+        y.set(0)
+      }
+    }
+  }, [canTease, controls, y])
 
   const triggerSwipe = useCallback(
     async (direction: 'left' | 'right') => {

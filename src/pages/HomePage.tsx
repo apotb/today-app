@@ -357,6 +357,7 @@ export function HomePage({ active }: { active: boolean }) {
             detailsOpen={detail !== null}
             playIntro={!tutorialDismissed}
             onIntroComplete={completeTutorial}
+            teaseIdle={active && !detail && !picking}
           />
         </div>
       ) : null}

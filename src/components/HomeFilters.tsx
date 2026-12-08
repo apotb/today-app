@@ -12,34 +12,19 @@ type Props = {
 }
 
 /**
- * The row above the Home deck: a Filter button (kinds of events) and the vibe chips,
- * which drift slowly across the row. Either one opens a pop-up to choose from.
+ * The row above the Home deck: a Filter button (kinds of events, chosen in a pop-up)
+ * and the vibe chips, which drift slowly across the row. Tap a chip to turn it on or
+ * off, or scroll the row by hand to find one.
  */
 export function HomeFilters({ vibes, onVibesChange, filter, onFilterChange }: Props) {
-  const [open, setOpen] = useState<'vibes' | 'filter' | null>(null)
-  const vibeSummary = vibes.length
-    ? `Vibes: ${VIBES.filter((v) => vibes.includes(v.id))
-        .map((v) => v.label)
-        .join(', ')}. Change vibes`
-    : 'Choose vibes'
-
-  // Three copies, so the row loops without a gap on wide screens too.
-  const chipSet = (copy: number) => (
-    <span key={copy} className="vibe-marquee-set">
-      {VIBES.map((vibe) => (
-        <span key={vibe.id} className={vibes.includes(vibe.id) ? 'vibe-chip active' : 'vibe-chip'}>
-          {vibe.label}
-        </span>
-      ))}
-    </span>
-  )
+  const [filterOpen, setFilterOpen] = useState(false)
 
   return (
     <div className="home-filters">
       <button
         type="button"
         className={filter.length ? 'home-filter-btn active' : 'home-filter-btn'}
-        onClick={() => setOpen('filter')}
+        onClick={() => setFilterOpen(true)}
         aria-label={filter.length ? `Filter, ${filter.length} on` : 'Filter'}
       >
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -48,31 +33,191 @@ export function HomeFilters({ vibes, onVibesChange, filter, onFilterChange }: Pr
         Filter
         {filter.length ? <span className="home-filter-count">{filter.length}</span> : null}
       </button>
-      <button type="button" className="vibe-marquee" onClick={() => setOpen('vibes')} aria-label={vibeSummary}>
-        <span className="vibe-marquee-track" aria-hidden="true">
-          {[0, 1, 2].map(chipSet)}
-        </span>
-      </button>
-      {open === 'vibes' ? (
-        <ChipDialog
-          title="Vibes"
-          subtitle="What are you in the mood for?"
-          options={VIBES}
-          selected={vibes}
-          onChange={onVibesChange}
-          onClose={() => setOpen(null)}
-        />
-      ) : null}
-      {open === 'filter' ? (
+      <VibeRow selected={vibes} onChange={onVibesChange} />
+      {filterOpen ? (
         <ChipDialog
           title="Filter"
           subtitle="Only show these kinds of events."
           options={INTERESTS}
           selected={filter}
           onChange={onFilterChange}
-          onClose={() => setOpen(null)}
+          onClose={() => setFilterOpen(false)}
         />
       ) : null}
+    </div>
+  )
+}
+
+/** Drift speed of the vibe row, in px per second. */
+const DRIFT_SPEED = 22
+/** After the user scrolls or touches the row, it waits this long before drifting again. */
+const RESUME_AFTER_MS = 2500
+/** Copies of the chips: enough that the row loops without a gap on wide screens. */
+const COPIES = 4
+
+/**
+ * The vibe chips, drifting right to left in a loop. The row is a normal scroller,
+ * so a finger, trackpad, or wheel can take over; a mouse can also drag it. The
+ * scroll position stays inside the second copy, which keeps the loop seamless.
+ */
+function VibeRow({ selected, onChange }: { selected: VibeId[]; onChange: (next: VibeId[]) => void }) {
+  const rowRef = useRef<HTMLDivElement>(null)
+  const firstSetRef = useRef<HTMLSpanElement>(null)
+  const drag = useRef<{ startX: number; startScroll: number; moved: boolean } | null>(null)
+  const suppressClick = useRef(false)
+  const pauseRef = useRef<() => void>(() => {})
+  const shiftDragRef = useRef<(by: number) => void>(() => {})
+
+  useEffect(() => {
+    const row = rowRef.current
+    const firstSet = firstSetRef.current
+    if (!row || !firstSet) return
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const canHover = window.matchMedia('(hover: hover) and (pointer: fine)').matches
+    let setWidth = firstSet.offsetWidth
+    let pos = setWidth
+    let expected = 0
+    let pausedUntil = 0
+    let hovering = false
+    let last = performance.now()
+    let frame = 0
+
+    // Keep the position in the second copy; jumping by one copy's width looks identical.
+    const wrap = () => {
+      if (setWidth <= 0) return 0
+      const before = pos
+      while (pos < setWidth) pos += setWidth
+      while (pos >= setWidth * 2) pos -= setWidth
+      return pos - before
+    }
+    const place = () => {
+      row.scrollLeft = pos
+      expected = row.scrollLeft
+    }
+    const pause = () => {
+      pausedUntil = performance.now() + RESUME_AFTER_MS
+    }
+    pauseRef.current = pause
+    shiftDragRef.current = (by: number) => {
+      if (drag.current) drag.current.startScroll += by
+    }
+
+    place()
+    const tick = (now: number) => {
+      const dt = Math.min(now - last, 100)
+      last = now
+      if (!reduceMotion && !hovering && !drag.current && now >= pausedUntil) {
+        pos += (DRIFT_SPEED * dt) / 1000
+        wrap()
+        place()
+      }
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+
+    // A scroll the drift didn't make is the user's: follow it, and pause the drift.
+    const onScroll = () => {
+      if (Math.abs(row.scrollLeft - expected) <= 1.5) return
+      pause()
+      pos = row.scrollLeft
+      const shifted = wrap()
+      if (shifted) {
+        shiftDragRef.current(shifted)
+        place()
+      } else {
+        expected = row.scrollLeft
+      }
+    }
+    const onEnter = () => {
+      if (canHover) hovering = true
+    }
+    const onLeave = () => {
+      hovering = false
+    }
+    const resize = new ResizeObserver(() => {
+      setWidth = firstSet.offsetWidth
+      wrap()
+      place()
+    })
+    resize.observe(firstSet)
+    row.addEventListener('scroll', onScroll, { passive: true })
+    row.addEventListener('touchstart', pause, { passive: true })
+    row.addEventListener('wheel', pause, { passive: true })
+    row.addEventListener('pointerenter', onEnter)
+    row.addEventListener('pointerleave', onLeave)
+    return () => {
+      cancelAnimationFrame(frame)
+      resize.disconnect()
+      row.removeEventListener('scroll', onScroll)
+      row.removeEventListener('touchstart', pause)
+      row.removeEventListener('wheel', pause)
+      row.removeEventListener('pointerenter', onEnter)
+      row.removeEventListener('pointerleave', onLeave)
+    }
+  }, [])
+
+  // Mouse drag to scroll (touch scrolls natively). A drag doesn't count as a tap.
+  const onPointerDown = (e: React.PointerEvent) => {
+    const row = rowRef.current
+    if (e.pointerType !== 'mouse' || e.button !== 0 || !row) return
+    drag.current = { startX: e.clientX, startScroll: row.scrollLeft, moved: false }
+    const move = (ev: PointerEvent) => {
+      const d = drag.current
+      if (!d) return
+      const dx = ev.clientX - d.startX
+      if (Math.abs(dx) > 4) d.moved = true
+      if (d.moved) row.scrollLeft = d.startScroll - dx
+    }
+    const up = () => {
+      if (drag.current?.moved) {
+        suppressClick.current = true
+        setTimeout(() => {
+          suppressClick.current = false
+        }, 0)
+      }
+      drag.current = null
+      pauseRef.current()
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+
+  const toggle = (id: VibeId) => {
+    if (suppressClick.current) return
+    pauseRef.current()
+    onChange(selected.includes(id) ? selected.filter((v) => v !== id) : [...selected, id])
+  }
+
+  return (
+    <div
+      ref={rowRef}
+      className="vibe-row"
+      role="group"
+      aria-label="Filter events by vibe"
+      onPointerDown={onPointerDown}
+    >
+      {Array.from({ length: COPIES }, (_, copy) => (
+        <span key={copy} ref={copy === 0 ? firstSetRef : undefined} className="vibe-row-set" aria-hidden={copy > 0 || undefined}>
+          {VIBES.map((vibe) => {
+            const on = selected.includes(vibe.id)
+            return (
+              <button
+                key={vibe.id}
+                type="button"
+                className={on ? 'vibe-chip active' : 'vibe-chip'}
+                aria-pressed={on}
+                tabIndex={copy > 0 ? -1 : undefined}
+                onClick={() => toggle(vibe.id)}
+                draggable={false}
+              >
+                {vibe.label}
+              </button>
+            )
+          })}
+        </span>
+      ))}
     </div>
   )
 }

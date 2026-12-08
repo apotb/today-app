@@ -757,8 +757,8 @@ a {
   visibility: hidden;
 }
 
-/* The row above the swipe deck: a Filter button, then the vibe chips drifting slowly
-   right to left (HomeFilters). Tapping either opens a pop-up to choose from. */
+/* The row above the swipe deck: a Filter button (opens a pop-up), then the vibe chips
+   drifting slowly right to left. Tap a chip to choose it, or scroll the row by hand. */
 .home-filters {
   flex-shrink: 0;
   display: flex;
@@ -807,54 +807,31 @@ a {
   font-weight: 700;
 }
 
-.vibe-marquee {
+.vibe-row {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  border: 0;
-  background: none;
+  display: flex;
+  overflow-x: auto;
   padding: 2px 0 3px;
-  font: inherit;
-  cursor: pointer;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
   -webkit-mask-image: linear-gradient(to right, transparent, #000 14px, #000 calc(100% - 28px), transparent);
   mask-image: linear-gradient(to right, transparent, #000 14px, #000 calc(100% - 28px), transparent);
 }
 
-.vibe-marquee-track {
-  display: flex;
-  width: max-content;
-  /* Three copies of the chips: moving one copy's width loops seamlessly. */
-  animation: vibe-marquee 30s linear infinite;
+.vibe-row::-webkit-scrollbar {
+  display: none;
 }
 
-.vibe-marquee-set {
+.vibe-row-set {
+  flex: none;
   display: flex;
   gap: 8px;
   padding-right: 8px;
 }
 
-@keyframes vibe-marquee {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-33.3333%);
-  }
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .vibe-marquee:hover .vibe-marquee-track {
-    animation-play-state: paused;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .vibe-marquee-track {
-    animation: none;
-  }
-}
-
-/* Pop-up for vibes or the filter: chips that turn on and off as they're tapped. */
+/* Pop-up for the filter: chips that turn on and off as they're tapped. */
 .chip-dialog-backdrop {
   z-index: 80;
 }
