@@ -4,10 +4,12 @@ import { VIBES, type VibeId } from '../lib/vibes'
 type Props = {
   selected: VibeId[]
   onChange: (next: VibeId[]) => void
+  /** While the swipe tutorial plays: a tap would change the card and restart the tutorial. */
+  locked?: boolean
 }
 
 /** One-tap filter row above the swipe deck. Scrolls sideways when the chips overflow. */
-export function VibeChips({ selected, onChange }: Props) {
+export function VibeChips({ selected, onChange, locked = false }: Props) {
   const rowRef = useRef<HTMLDivElement>(null)
   const [fadeRight, setFadeRight] = useState(false)
   const toggle = (id: VibeId) =>
@@ -32,7 +34,8 @@ export function VibeChips({ selected, onChange }: Props) {
   return (
     <div
       ref={rowRef}
-      className={fadeRight ? 'vibe-chips is-fading-right' : 'vibe-chips'}
+      className={['vibe-chips', fadeRight ? 'is-fading-right' : '', locked ? 'is-locked' : ''].filter(Boolean).join(' ')}
+      inert={locked}
       role="group"
       aria-label="Filter events by vibe"
     >
