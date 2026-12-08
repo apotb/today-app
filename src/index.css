@@ -765,6 +765,12 @@ a {
   align-items: center;
   gap: 8px;
   margin: 0 0 10px;
+  transition: opacity 0.3s ease;
+}
+
+/* While the swipe tutorial plays (inert, so taps do nothing): dimmed like the locked tabs. */
+.home-filters.is-locked {
+  opacity: 0.45;
 }
 
 .home-filter-btn {

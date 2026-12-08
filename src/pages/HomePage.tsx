@@ -320,7 +320,13 @@ export function HomePage({ active }: { active: boolean }) {
     <div className="page home-swipe-page">
       <h1>What&apos;s happening today?</h1>
       {events.length > 0 ? (
-        <HomeFilters vibes={vibes} onVibesChange={changeVibes} filter={filter} onFilterChange={changeFilter} />
+        <HomeFilters
+          vibes={vibes}
+          onVibesChange={changeVibes}
+          filter={filter}
+          onFilterChange={changeFilter}
+          locked={lockNavForTutorial}
+        />
       ) : null}
       {current || lastSwipe ? (
         <p className="home-swipe-hint">

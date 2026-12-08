@@ -9,6 +9,8 @@ type Props = {
   onVibesChange: (next: VibeId[]) => void
   filter: InterestId[]
   onFilterChange: (next: InterestId[]) => void
+  /** While the swipe tutorial plays: a tap would change the card and restart the tutorial. */
+  locked?: boolean
 }
 
 /**
@@ -16,11 +18,11 @@ type Props = {
  * and the vibe chips, which drift slowly across the row. Tap a chip to turn it on or
  * off, or scroll the row by hand to find one.
  */
-export function HomeFilters({ vibes, onVibesChange, filter, onFilterChange }: Props) {
+export function HomeFilters({ vibes, onVibesChange, filter, onFilterChange, locked = false }: Props) {
   const [filterOpen, setFilterOpen] = useState(false)
 
   return (
-    <div className="home-filters">
+    <div className={locked ? 'home-filters is-locked' : 'home-filters'} inert={locked}>
       <button
         type="button"
         className={filter.length ? 'home-filter-btn active' : 'home-filter-btn'}
