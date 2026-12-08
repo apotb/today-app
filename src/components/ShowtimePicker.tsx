@@ -67,7 +67,7 @@ export function ShowtimePicker({ event, showings, onDone }: Props) {
         animate={{ y: 0, opacity: 1 }}
         transition={{ type: 'spring', stiffness: 420, damping: 34 }}
       >
-        <h2 id="showtime-title">When are you going?</h2>
+        <h2 id="showtime-title">When are you free?</h2>
         <p id="showtime-event" className="showtime-event">
           {event.title}
         </p>
