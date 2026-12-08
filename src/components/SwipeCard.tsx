@@ -54,14 +54,18 @@ const nudgeReturn = { duration: 0.28, ease: 'easeOut' as const }
 /** Idle bounce: after this long with no taps, keys, or scrolling, and again every this long. */
 const TEASE_EVERY_MS = 5000
 /**
- * Two small hops up (there's more above), then one nudge left and one right (swipe
- * either way). The nudges stay under the 20px where the swipe stamps start to show.
+ * Two small hops up (there's more above), then two left and two right (swipe either
+ * way), with a pause between directions. The side hops stay under the 20px where the
+ * swipe stamps start to show.
  */
+const twoHops = { duration: 1.1, times: [0, 0.25, 0.5, 0.72, 1], ease: 'easeInOut' as const }
 const teaseSteps = [
-  { y: [0, -18, 0, -8, 0], transition: { duration: 1.1, times: [0, 0.25, 0.5, 0.72, 1], ease: 'easeInOut' as const } },
-  { x: [0, -14, 0], transition: { duration: 0.45, ease: 'easeInOut' as const } },
-  { x: [0, 14, 0], transition: { duration: 0.45, ease: 'easeInOut' as const } },
+  { y: [0, -18, 0, -8, 0], transition: twoHops },
+  { x: [0, -14, 0, -7, 0], transition: twoHops },
+  { x: [0, 14, 0, 7, 0], transition: twoHops },
 ]
+/** Pause between the up, left, and right hops. */
+const TEASE_STEP_GAP_MS = 450
 
 export function SwipeCard({
   event,
@@ -179,7 +183,9 @@ export function SwipeCard({
     const bounce = async () => {
       const id = ++run
       bouncing = true
-      for (const step of teaseSteps) {
+      for (const [i, step] of teaseSteps.entries()) {
+        if (i > 0) await wait(TEASE_STEP_GAP_MS)
+        if (id !== run) return
         await controls.start(step)
         if (id !== run) return
       }
