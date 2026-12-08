@@ -278,7 +278,6 @@ export function HomePage({ active }: { active: boolean }) {
           >
             ↩ Undo {lastSwipe?.action === 'dislike' ? 'skip' : 'like'}
           </button>
-          {current ? <span className="home-deck-count">{visibleEvents.length} left</span> : null}
         </p>
       ) : null}
       {swipeError ? (

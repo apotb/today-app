@@ -60,6 +60,8 @@ export function SwipeCard({
   onIntroComplete,
 }: Props) {
   const articleRef = useRef<HTMLElement>(null)
+  // The axis a drag locked onto: sideways swipes stay level, and swipe-up stays straight.
+  const dragAxis = useRef<'x' | 'y' | null>(null)
   const onIntroCompleteRef = useRef(onIntroComplete)
   const x = useMotionValue(0)
   const y = useMotionValue(0)
@@ -203,8 +205,10 @@ export function SwipeCard({
 
   const handleDragEnd = (_event: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
     if (!imageReady || detailsOpen || introActive) return
-    const ox = info.offset.x
-    const oy = info.offset.y
+    const axis = dragAxis.current
+    dragAxis.current = null
+    const ox = axis === 'y' ? 0 : info.offset.x
+    const oy = axis === 'x' ? 0 : info.offset.y
     if (oy < -SWIPE_UP_THRESHOLD && Math.abs(oy) >= Math.abs(ox)) {
       openDetails()
       return
@@ -263,7 +267,15 @@ export function SwipeCard({
       className={cardClass}
       style={{ x, y, rotate, boxShadow }}
       drag={inputLocked ? false : true}
-      dragElastic={0.88}
+      dragDirectionLock
+      onDragStart={() => {
+        dragAxis.current = null
+      }}
+      onDirectionLock={(axis) => {
+        dragAxis.current = axis
+      }}
+      // Pulling down does nothing, so the card only gives a little that way.
+      dragElastic={{ left: 0.88, right: 0.88, top: 0.88, bottom: 0.15 }}
       dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
       onDragEnd={handleDragEnd}
       whileTap={introActive ? undefined : { cursor: 'grabbing' }}

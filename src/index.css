@@ -698,7 +698,6 @@ a {
 }
 
 .home-swipe-hint {
-  position: relative;
   flex-shrink: 0;
   width: 100%;
   margin: 0 0 8px;
@@ -723,16 +722,6 @@ a {
 .home-undo-btn:disabled {
   opacity: 0.5;
   cursor: default;
-}
-
-/* How many cards are left in the deck, at the right end of the undo row. */
-.home-deck-count {
-  position: absolute;
-  right: 2px;
-  top: 0;
-  color: #8a8477;
-  font-size: 0.78rem;
-  font-variant-numeric: tabular-nums;
 }
 
 /* Holds the undo row's height before a swipe so the deck card stays the same size. */
