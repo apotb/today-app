@@ -763,6 +763,11 @@ a {
   -webkit-overflow-scrolling: touch;
 }
 
+/* While the swipe tutorial plays (inert, so taps do nothing): dimmed like the locked tabs. */
+.vibe-chips.is-locked {
+  opacity: 0.45;
+}
+
 .vibe-chips.is-fading-right {
   -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
   mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
