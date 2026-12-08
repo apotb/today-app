@@ -1,3 +1,6 @@
+/** Set after the confetti for the first liked card; later likes get none. */
+export const FIRST_LIKE_CONFETTI_KEY = 'today.celebrate.firstLikeConfetti'
+
 /** Shown once: demo swipe tutorial on home */
 export const TUTORIAL_SWIPE_KEY = 'today.tutorial.swipeDemoComplete'
 

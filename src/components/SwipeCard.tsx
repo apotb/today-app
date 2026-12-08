@@ -5,7 +5,7 @@ import type { EventItem } from '../types/models'
 import { formatEventWhen, formatVenueAndPrice } from '../lib/format'
 import type { ExpandOrigin } from './EventExpandPage'
 import { AgeCornerBadge } from './AgeCornerBadge'
-import { burstConfetti } from '../lib/confetti'
+import { celebrateFirstLike } from '../lib/confetti'
 import { EventBadges } from './EventBadges'
 
 type IntroHint = 'right' | 'left' | 'up' | null
@@ -154,10 +154,11 @@ export function SwipeCard({
       const targetX = direction === 'right' ? 420 : -420
       const targetRotate = direction === 'right' ? 14 : -14
       if (direction === 'right') {
-        // A wide cone from most of the card's right edge (where it sits at rest), up and across it.
+        // Only the first like: a wide cone from most of the card's right edge (where it
+        // sits at rest), up and across it.
         const rect = articleRef.current?.getBoundingClientRect()
         if (rect) {
-          burstConfetti(rect.right - x.get(), rect.top - y.get() + rect.height * 0.55, {
+          celebrateFirstLike(rect.right - x.get(), rect.top - y.get() + rect.height * 0.55, {
             aimDeg: -150,
             spreadDeg: 95,
             originHeight: rect.height * 0.7,
