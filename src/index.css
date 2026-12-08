@@ -2377,14 +2377,12 @@ button.card-details-btn:hover {
   padding-bottom: 118px;
 }
 
+/* The full title: the card shortens it, so this is the one place it can be read whole. */
 .event-expand-title {
   margin: 0 0 6px;
   font-size: 1.9rem;
   line-height: 1.05;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
 }
 
 .event-expand-desc {
