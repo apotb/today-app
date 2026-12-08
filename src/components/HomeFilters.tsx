@@ -133,8 +133,11 @@ function VibeRow({ selected, onChange }: { selected: VibeId[]; onChange: (next: 
     const onEnter = () => {
       if (canHover) hovering = true
     }
-    const onLeave = () => {
+    // The pause after a tap or a scroll is for touch, where nothing says the finger is
+    // done. A mouse that leaves the row is done, so the drift starts again right away.
+    const onLeave = (e: PointerEvent) => {
       hovering = false
+      if (e.pointerType === 'mouse') pausedUntil = 0
     }
     const resize = new ResizeObserver(() => {
       setWidth = firstSet.offsetWidth
@@ -177,8 +180,9 @@ function VibeRow({ selected, onChange }: { selected: VibeId[]; onChange: (next: 
           suppressClick.current = false
         }, 0)
       }
+      // No pause: while the mouse is over the row, hovering holds it still, and a drag
+      // let go outside the row is over.
       drag.current = null
-      pauseRef.current()
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
     }
