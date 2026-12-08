@@ -5,7 +5,7 @@ import type { EventItem } from '../types/models'
 import { formatCardWhen, formatVenueAndPrice } from '../lib/format'
 import type { ExpandOrigin } from './EventExpandPage'
 import { AgeCornerBadge } from './AgeCornerBadge'
-import { burstConfetti } from '../lib/confetti'
+import { celebrateFirstLike } from '../lib/confetti'
 import { EventBadges } from './EventBadges'
 
 type IntroHint = 'right' | 'left' | 'up' | null
@@ -153,15 +153,16 @@ export function SwipeCard({
       setAnimating(true)
       const targetX = direction === 'right' ? 420 : -420
       const targetRotate = direction === 'right' ? 14 : -14
-      // A wide cone from most of the card's right edge (where it sits at rest), up and
-      // across it. An event with several showings waits until the user picks them.
+      // Only the first like: a wide cone from most of the card's right edge (where it sits
+      // at rest), up and across it. An event with several showings waits until the user
+      // picks them, so cancelling the picker doesn't use up the celebration.
       let celebrate: (() => void) | null = null
       const rect = direction === 'right' ? articleRef.current?.getBoundingClientRect() : null
       if (rect) {
         const originX = rect.right - x.get()
         const originY = rect.top - y.get() + rect.height * 0.55
         celebrate = () =>
-          burstConfetti(originX, originY, { aimDeg: -150, spreadDeg: 95, originHeight: rect.height * 0.7 })
+          celebrateFirstLike(originX, originY, { aimDeg: -150, spreadDeg: 95, originHeight: rect.height * 0.7 })
       }
       const asksForShowings = (event.showings?.length ?? 0) > 1
       if (celebrate && !asksForShowings) celebrate()
