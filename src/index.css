@@ -77,6 +77,7 @@ h1,
 .settings-panel h2,
 .settings-reset-dialog h2,
 .showtime-sheet h2,
+.chip-dialog h2,
 .first-like-blocker-title,
 .swipe-badge {
   font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -657,6 +658,12 @@ a {
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 
+.btn-primary:disabled {
+  background: #b9dcb9;
+  box-shadow: none;
+  cursor: default;
+}
+
 .btn-secondary {
   background: #d8f2d8;
   color: #007400;
@@ -750,26 +757,181 @@ a {
   visibility: hidden;
 }
 
-/* Vibe filter chips above the swipe deck: one row, scrolls sideways when it overflows.
-   The right edge fades only while more chips sit offscreen. Scrolled to the end, it is solid. */
-.vibe-chips {
+/* The row above the swipe deck: a Filter button, then the vibe chips drifting slowly
+   right to left (HomeFilters). Tapping either opens a pop-up to choose from. */
+.home-filters {
   flex-shrink: 0;
   display: flex;
+  align-items: center;
   gap: 8px;
-  overflow-x: auto;
-  padding: 2px 2px 10px;
-  margin: 0 -4px;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
+  margin: 0 0 10px;
 }
 
-.vibe-chips.is-fading-right {
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+.home-filter-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1.5px solid #dcd6c9;
+  background: #fff;
+  color: #17150f;
+  padding: 6px 10px;
+  border-radius: 8px;
+  box-shadow: 0 1px 0 rgba(23, 21, 15, 0.08);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
 }
 
-.vibe-chips::-webkit-scrollbar {
-  display: none;
+.home-filter-btn:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+.home-filter-btn.active {
+  border-color: #00b100;
+  color: #007400;
+}
+
+.home-filter-count {
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #00b100;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.vibe-marquee {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  padding: 2px 0 3px;
+  font: inherit;
+  cursor: pointer;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 14px, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 14px, #000 calc(100% - 28px), transparent);
+}
+
+.vibe-marquee-track {
+  display: flex;
+  width: max-content;
+  /* Three copies of the chips: moving one copy's width loops seamlessly. */
+  animation: vibe-marquee 30s linear infinite;
+}
+
+.vibe-marquee-set {
+  display: flex;
+  gap: 8px;
+  padding-right: 8px;
+}
+
+@keyframes vibe-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-33.3333%);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .vibe-marquee:hover .vibe-marquee-track {
+    animation-play-state: paused;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vibe-marquee-track {
+    animation: none;
+  }
+}
+
+/* Pop-up for vibes or the filter: chips that turn on and off as they're tapped. */
+.chip-dialog-backdrop {
+  z-index: 80;
+}
+
+.chip-dialog {
+  position: relative;
+  width: min(360px, 100%);
+  background: #fff;
+  border-radius: 16px;
+  padding: 20px 18px 16px;
+  box-shadow: 0 16px 40px rgba(23, 21, 15, 0.22);
+}
+
+.chip-dialog h2 {
+  margin: 0 40px 2px 0;
+  font-size: 1.45rem;
+  color: #17150f;
+}
+
+.chip-dialog-subtitle {
+  margin: 0 0 14px;
+  color: #625d52;
+  font-size: 0.92rem;
+}
+
+.chip-dialog-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: #efebe3;
+  color: #3b3830;
+  cursor: pointer;
+}
+
+.chip-dialog-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip-dialog-options .vibe-chip {
+  padding: 8px 14px;
+  font-size: 0.92rem;
+}
+
+.chip-dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.chip-dialog-clear {
+  border: 0;
+  background: none;
+  padding: 8px 2px;
+  color: #625d52;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.chip-dialog-clear:disabled {
+  visibility: hidden;
+}
+
+.chip-dialog-done {
+  min-width: 110px;
 }
 
 .vibe-chip {
@@ -803,13 +965,6 @@ a {
   border-color: #00b100;
   color: #fff;
   box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.14), 0 1px 2px rgba(0, 116, 0, 0.3);
-}
-
-.vibe-chip-clear {
-  background: transparent;
-  border-color: transparent;
-  color: #625d52;
-  text-decoration: underline;
 }
 
 .home-deck {
@@ -1086,7 +1241,7 @@ a {
 }
 
 .categories-step {
-  width: min(920px, 100%);
+  width: min(640px, 100%);
   height: 100%;
   min-height: 0;
   max-height: 100%;
@@ -1142,29 +1297,10 @@ a {
   -webkit-overflow-scrolling: touch;
 }
 
-.category-group + .category-group {
-  margin-top: 14px;
-}
-
-.category-group-label {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  margin: 0 0 8px;
-  padding: 8px 2px 6px;
-  background: #fff;
-  color: #625d52;
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  line-height: 1.2;
-  text-transform: uppercase;
-}
-
 .category-list {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .category-card {
@@ -1172,10 +1308,11 @@ a {
   align-items: center;
   gap: 10px;
   min-width: 0;
-  min-height: 48px;
-  padding: 8px 12px;
+  min-height: 64px;
+  padding: 10px 12px;
   border: 1px solid #e6e1d6;
   border-radius: 12px;
+  box-shadow: 0 1px 0 rgba(23, 21, 15, 0.06);
   background-color: #ffffff;
   color: #17150f;
   text-align: left;
@@ -1220,9 +1357,6 @@ a {
 
 .category-name {
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .category-check {
@@ -1255,15 +1389,10 @@ a {
   background: #fff;
 }
 
-.categories-footer .error,
-.categories-count {
+.categories-footer .error {
   margin: 0;
   font-size: 0.85rem;
   text-align: center;
-}
-
-.categories-count {
-  color: #625d52;
 }
 
 .categories-continue {
@@ -1276,12 +1405,8 @@ a {
     padding: 18px 20px 16px;
   }
 
-  .category-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .categories-continue {
-    width: min(100%, 280px);
+    width: min(100%, 320px);
   }
 }
 
@@ -2091,12 +2216,6 @@ a {
 .showtime-actions .btn {
   flex: 1;
   min-height: 46px;
-}
-
-.showtime-actions .btn-primary:disabled {
-  background: #b9dcb9;
-  box-shadow: none;
-  cursor: default;
 }
 
 /* Every showing, on the details page of an event that has several. */

@@ -22,7 +22,8 @@ function App() {
       try {
         const response = await api.getPreferences(getSessionId())
         if (cancelled) return
-        setNeedsOnboarding(response.preferences.length === 0)
+        // "No preference" finishes onboarding with no categories saved.
+        setNeedsOnboarding(!(response.onboarded ?? response.preferences.length > 0))
         setStatus('ready')
       } catch {
         if (!cancelled) setStatus('error')
