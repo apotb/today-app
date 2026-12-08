@@ -67,6 +67,16 @@ export function SwipeCard({
   const rotate = useTransform(x, [-220, 0, 220], [-10, 0, 10])
   const likeOpacity = useTransform(x, [20, SWIPE_THRESHOLD], [0, 1])
   const nopeOpacity = useTransform(x, [-20, -SWIPE_THRESHOLD], [0, 1])
+  // The card lifts off the deck as it is dragged. At rest this matches the
+  // .swipe-card shadow in index.css.
+  const boxShadow = useTransform([x, y], ([dx, dy]: number[]) => {
+    const t = Math.min(Math.hypot(dx, dy) / 160, 1)
+    return [
+      '0 1px 2px rgba(23, 21, 15, 0.06)',
+      `0 ${4 + 6 * t}px ${8 + 12 * t}px -2px rgba(23, 21, 15, ${(0.08 + 0.04 * t).toFixed(3)})`,
+      `0 ${18 + 22 * t}px ${36 + 28 * t}px -12px rgba(23, 21, 15, ${(0.2 + 0.1 * t).toFixed(3)})`,
+    ].join(', ')
+  })
   const [animating, setAnimating] = useState(false)
   const [imageReady, setImageReady] = useState(false)
   const [introActive, setIntroActive] = useState(playIntro)
@@ -251,7 +261,7 @@ export function SwipeCard({
     <motion.article
       ref={articleRef}
       className={cardClass}
-      style={{ x, y, rotate }}
+      style={{ x, y, rotate, boxShadow }}
       drag={inputLocked ? false : true}
       dragElastic={0.88}
       dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}

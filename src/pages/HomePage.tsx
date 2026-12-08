@@ -284,7 +284,7 @@ export function HomePage({ active }: { active: boolean }) {
         </p>
       ) : null}
       {current ? (
-        <div className="home-deck" ref={deckRef}>
+        <div className={visibleEvents.length > 1 ? 'home-deck has-more' : 'home-deck'} ref={deckRef}>
           <SwipeCard
             key={current.id}
             event={current}
