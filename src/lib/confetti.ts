@@ -1,3 +1,5 @@
+import { FIRST_LIKE_CONFETTI_KEY } from './onboardingStorage'
+
 // A short burst of green confetti, drawn on a canvas that removes itself.
 // Skipped for people who ask for reduced motion.
 
@@ -105,4 +107,18 @@ export function burstConfetti(
     else canvas.remove()
   }
   requestAnimationFrame(frame)
+}
+
+/**
+ * Confetti for the first card someone likes in this browser, to celebrate the first
+ * saved event. Later likes get none, so it stays a treat.
+ */
+export function celebrateFirstLike(originX: number, originY: number, options?: BurstOptions) {
+  try {
+    if (localStorage.getItem(FIRST_LIKE_CONFETTI_KEY) === '1') return
+    localStorage.setItem(FIRST_LIKE_CONFETTI_KEY, '1')
+  } catch {
+    return
+  }
+  burstConfetti(originX, originY, options)
 }
