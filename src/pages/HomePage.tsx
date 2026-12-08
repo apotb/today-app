@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/client'
 import { EventExpandPage, type ExpandOrigin } from '../components/EventExpandPage'
 import { SwipeCard } from '../components/SwipeCard'
+import { DECK_MAX_DEPTH, DECK_STEP, DeckUnder } from '../components/DeckUnder'
 import { useNavigationHints } from '../components/NavigationHintsContext'
 import { FEED_REFRESH_EVENT } from '../lib/feedEvents'
 import { getSessionId } from '../lib/session'
@@ -125,6 +126,7 @@ export function HomePage({ active }: { active: boolean }) {
   )
   const visibleEvents = useMemo(() => toDeck(events), [events, toDeck])
   const current = visibleEvents[0]
+  const deckDepth = Math.min(visibleEvents.length - 1, DECK_MAX_DEPTH)
 
   const changeVibes = (next: VibeId[]) => {
     setVibes(next)
@@ -276,6 +278,7 @@ export function HomePage({ active }: { active: boolean }) {
           >
             ↩ Undo {lastSwipe?.action === 'dislike' ? 'skip' : 'like'}
           </button>
+          {current ? <span className="home-deck-count">{visibleEvents.length} left</span> : null}
         </p>
       ) : null}
       {swipeError ? (
@@ -284,7 +287,8 @@ export function HomePage({ active }: { active: boolean }) {
         </p>
       ) : null}
       {current ? (
-        <div className={visibleEvents.length > 1 ? 'home-deck has-more' : 'home-deck'} ref={deckRef}>
+        <div className="home-deck" style={{ paddingBottom: DECK_STEP * deckDepth }} ref={deckRef}>
+          {deckDepth > 0 ? <DeckUnder next={visibleEvents[1]} depth={deckDepth} /> : null}
           <SwipeCard
             key={current.id}
             event={current}
