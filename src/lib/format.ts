@@ -39,17 +39,32 @@ export const formatEventWhen = (iso: string, nowMs = Date.now()) =>
   `${formatEventDay(iso, nowMs)} · ${formatTime12h(iso)}`
 
 /**
- * When line for an event with several showings: the range of days, then the time
- * if every showing starts at the same time of day, else "Varying times".
- * "Today – Tomorrow · 7:30 PM", "Tue, Dec 8 – Thu, Dec 10 · Varying times".
+ * Day labels for several showings, in order and without repeats.
+ * Two days are a pair ("Today & Tomorrow"): they are separate showtimes, not one
+ * event running overnight. Three or more stay a span ("Tue, Dec 8 – Thu, Dec 10")
+ * so a day in the middle is not dropped.
+ */
+const formatShowingDays = (startIsos: string[], nowMs: number) => {
+  const labels: string[] = []
+  for (const iso of startIsos) {
+    const label = formatEventDay(iso, nowMs)
+    if (labels[labels.length - 1] !== label) labels.push(label)
+  }
+  if (labels.length <= 1) return labels[0] ?? ''
+  if (labels.length === 2) return `${labels[0]} & ${labels[1]}`
+  return `${labels[0]} – ${labels[labels.length - 1]}`
+}
+
+/**
+ * When line for an event with several showings: the days, then the time if every
+ * showing starts at the same time of day, else "Varying times".
+ * "Today & Tomorrow · 7:30 PM", "Tue, Dec 8 – Thu, Dec 10 · Varying times".
  * One showing reads the same as formatEventWhen.
  */
 export const formatShowingsWhen = (startIsos: string[], nowMs = Date.now()) => {
   if (startIsos.length === 0) return ''
   const sorted = [...startIsos].sort((a, b) => new Date(a).getTime() - new Date(b).getTime())
-  const first = formatEventDay(sorted[0], nowMs)
-  const last = formatEventDay(sorted[sorted.length - 1], nowMs)
-  const days = first === last ? first : `${first} – ${last}`
+  const days = formatShowingDays(sorted, nowMs)
   const times = new Set(sorted.map(formatTime12h))
   return `${days} · ${times.size === 1 ? formatTime12h(sorted[0]) : 'Varying times'}`
 }
