@@ -2,12 +2,15 @@ import './env.js'
 import express from 'express'
 import cors from 'cors'
 import { z } from 'zod'
-import { all, get, initDb, run } from './db.js'
+import { all, get, initDb, refreshSampleEvents, run } from './db.js'
 import { actingId, HttpError, mountAuth } from './auth.js'
 import { fetchExternalEvents } from './eventsProvider.js'
+import { saveEvents } from './eventStore.js'
 import { CATEGORY_TAGS } from './categoryTags.js'
 import { haversineMiles, toMiles } from './geo.js'
+import { findVanishedEventIds } from './vanishedEvents.js'
 import { buildEventIcs } from './calendarIcs.js'
+import { mixInExploration, stableRandom } from './feedOrder.js'
 import {
   adjustTasteScores,
   attendanceTasteDelta,
@@ -37,20 +40,31 @@ app.use((req, res, next) => {
 // src/types/models.ts on the frontend).
 const categories = Object.keys(CATEGORY_TAGS)
 
+// An empty list means "no preference": the feed starts random and learns from swipes.
 const preferenceSchema = z.object({
   sessionId: z.string().min(1),
-  categories: z.array(z.enum(categories)).min(1),
+  categories: z.array(z.enum(categories)),
 })
+
+/** Feed boost for an event in a category the user picked during onboarding. */
+const PREFERENCE_BONUS = 100
 
 const resetAccountSchema = z.object({
   sessionId: z.string().min(1),
 })
 
-const interactionSchema = z.object({
-  sessionId: z.string().min(1),
-  eventId: z.string().min(1),
-  action: z.enum(['like', 'dislike']),
-})
+// One swipe. `eventIds` covers several showings of the same event at once (the
+// showings a user picked when liking it); `eventId` is a single event.
+const interactionSchema = z
+  .object({
+    sessionId: z.string().min(1),
+    eventId: z.string().min(1).optional(),
+    eventIds: z.array(z.string().min(1)).min(1).max(50).optional(),
+    action: z.enum(['like', 'dislike']),
+  })
+  .refine((body) => body.eventId || body.eventIds, { message: 'eventId or eventIds is required' })
+
+const swipedEventIds = (parsed) => Array.from(new Set(parsed.eventIds ?? [parsed.eventId]))
 
 const attendanceSchema = z.object({
   sessionId: z.string().min(1),
@@ -87,10 +101,6 @@ const syncSchema = z.object({
 /** How long a synced area's events are reused before the providers are called again. */
 const SYNC_FRESH_MS = 30 * 60 * 1000
 
-/**
- * Identifies a synced area. Coordinates are rounded to 2 decimals (~1 km), so
- * nearby users and small GPS jitter share the same cached sync.
- */
 /*
  * Limits on calls to Ticketmaster, which has a daily request quota. Without them,
  * anyone could call POST /api/events/sync with force: true in a loop (or vary their
@@ -137,6 +147,10 @@ const takeProviderFetch = (areaKey, nowMs = Date.now()) => {
   return true
 }
 
+/**
+ * Identifies a synced area. Coordinates are rounded to 2 decimals (~1 km), so
+ * nearby users and small GPS jitter share the same cached sync.
+ */
 const syncAreaKey = (latitude, longitude, radius, unit) =>
   `${Number(latitude).toFixed(2)},${Number(longitude).toFixed(2)}|${radius}${unit}`
 
@@ -191,7 +205,12 @@ app.get('/api/preferences/:sessionId', async (req, res, next) => {
       `SELECT category, weight FROM user_preferences WHERE session_id = ? ORDER BY weight DESC`,
       [sessionId],
     )
-    res.json({ preferences: prefs.map((p) => p.category) })
+    const finished = await get('SELECT 1 AS done FROM user_onboarding WHERE session_id = ?', [sessionId])
+    res.json({
+      preferences: prefs.map((p) => p.category),
+      // Sessions from before the onboarding table only have their categories to go on.
+      onboarded: Boolean(finished) || prefs.length > 0,
+    })
   } catch (error) {
     next(error)
   }
@@ -202,16 +221,15 @@ app.post('/api/preferences', async (req, res, next) => {
     const parsed = preferenceSchema.parse(req.body)
     const sessionId = await actingId(req, parsed.sessionId)
     await run('DELETE FROM user_preferences WHERE session_id = ?', [sessionId])
-    const n = parsed.categories.length
-    for (let i = 0; i < n; i += 1) {
-      const category = parsed.categories[i]
-      const weight = n - i
+    // Every picked category counts the same; the order they were tapped in means nothing.
+    for (const category of new Set(parsed.categories)) {
       await run(
         `INSERT INTO user_preferences (session_id, category, weight, updated_at)
-         VALUES (?, ?, ?, CURRENT_TIMESTAMP)`,
-        [sessionId, category, weight],
+         VALUES (?, ?, 1, CURRENT_TIMESTAMP)`,
+        [sessionId, category],
       )
     }
+    await run('INSERT OR IGNORE INTO user_onboarding (session_id) VALUES (?)', [sessionId])
     res.status(201).json({ success: true })
   } catch (error) {
     next(error)
@@ -223,6 +241,7 @@ app.post('/api/account/reset', async (req, res, next) => {
     const parsed = resetAccountSchema.parse(req.body)
     const sessionId = await actingId(req, parsed.sessionId)
     await run('DELETE FROM user_preferences WHERE session_id = ?', [sessionId])
+    await run('DELETE FROM user_onboarding WHERE session_id = ?', [sessionId])
     await run('DELETE FROM user_interactions WHERE session_id = ?', [sessionId])
     await run('DELETE FROM user_event_attendance WHERE session_id = ?', [sessionId])
     await run('DELETE FROM user_tag_scores WHERE session_id = ?', [sessionId])
@@ -260,6 +279,12 @@ app.post('/api/attendance', async (req, res, next) => {
          VALUES (?, ?, 'attended')`,
         [sessionId, parsed.eventId],
       )
+    } else {
+      // Changing an answer from attended to missed must not leave the attended row behind.
+      await run(
+        `DELETE FROM user_interactions WHERE session_id = ? AND event_id = ? AND action = 'attended'`,
+        [sessionId, parsed.eventId],
+      )
     }
     res.status(201).json({ success: true })
   } catch (error) {
@@ -271,13 +296,20 @@ app.post('/api/interactions', async (req, res, next) => {
   try {
     const parsed = interactionSchema.parse(req.body)
     const sessionId = await actingId(req, parsed.sessionId)
-    const result = await run(
-      `INSERT OR IGNORE INTO user_interactions (session_id, event_id, action)
-       VALUES (?, ?, ?)`,
-      [sessionId, parsed.eventId, parsed.action],
-    )
-    if (result.changes > 0) {
-      const event = await get('SELECT tags FROM events WHERE id = ?', [parsed.eventId])
+    const ids = swipedEventIds(parsed)
+    let changes = 0
+    for (const id of ids) {
+      const result = await run(
+        `INSERT OR IGNORE INTO user_interactions (session_id, event_id, action)
+         VALUES (?, ?, ?)`,
+        [sessionId, id, parsed.action],
+      )
+      changes += result.changes
+    }
+    // Showings of one event share their tags, so a swipe counts once however many
+    // showings it covers.
+    if (changes > 0) {
+      const event = await get('SELECT tags FROM events WHERE id = ?', [ids[0]])
       await adjustTasteScores(sessionId, parseTags(event?.tags), swipeTasteDelta(parsed.action))
     }
     res.status(201).json({ success: true })
@@ -291,15 +323,20 @@ app.post('/api/interactions/undo', async (req, res, next) => {
   try {
     const parsed = interactionSchema.parse(req.body)
     const sessionId = await actingId(req, parsed.sessionId)
-    const result = await run(
-      `DELETE FROM user_interactions WHERE session_id = ? AND event_id = ? AND action = ?`,
-      [sessionId, parsed.eventId, parsed.action],
-    )
-    if (result.changes > 0) {
-      const event = await get('SELECT tags FROM events WHERE id = ?', [parsed.eventId])
+    const ids = swipedEventIds(parsed)
+    let removed = 0
+    for (const id of ids) {
+      const result = await run(
+        `DELETE FROM user_interactions WHERE session_id = ? AND event_id = ? AND action = ?`,
+        [sessionId, id, parsed.action],
+      )
+      removed += result.changes
+    }
+    if (removed > 0) {
+      const event = await get('SELECT tags FROM events WHERE id = ?', [ids[0]])
       await adjustTasteScores(sessionId, parseTags(event?.tags), -swipeTasteDelta(parsed.action))
     }
-    res.json({ success: true, removed: result.changes })
+    res.json({ success: true, removed })
   } catch (error) {
     next(error)
   }
@@ -343,55 +380,38 @@ app.post('/api/events/sync', async (req, res, next) => {
         return
       }
       pending = (async () => {
-        const fetchedEvents = await fetchExternalEvents({
+        const { events: fetchedEvents, ticketmasterComplete } = await fetchExternalEvents({
           location,
           radius,
           unit,
         })
+        const searchedFrom = new Date()
         // Shared events table: never wipe other users' events here. Upsert this area's
         // events and only prune ones that have already ended and nobody saved.
         await pruneEndedEvents()
-        for (const event of fetchedEvents) {
-          await run(
-            `INSERT INTO events (
-              id, title, description, starts_at, ends_at, cost, image_url, category, location, address,
-              latitude, longitude, tags, source_url, series_key, age_min
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-              title = excluded.title,
-              description = excluded.description,
-              starts_at = excluded.starts_at,
-              ends_at = excluded.ends_at,
-              cost = excluded.cost,
-              image_url = excluded.image_url,
-              category = excluded.category,
-              location = excluded.location,
-              address = excluded.address,
-              latitude = excluded.latitude,
-              longitude = excluded.longitude,
-              tags = excluded.tags,
-              source_url = excluded.source_url,
-              series_key = excluded.series_key,
-              age_min = excluded.age_min`,
-            [
-              event.id,
-              event.title,
-              event.description,
-              event.startsAt,
-              event.endsAt,
-              event.cost,
-              event.imageUrl,
-              event.category,
-              event.location,
-              event.address ?? event.location,
-              event.latitude ?? null,
-              event.longitude ?? null,
-              JSON.stringify(event.tags ?? []),
-              event.sourceUrl ?? null,
-              event.seriesKey ?? null,
-              event.ageMin ?? null,
-            ],
+        await saveEvents(fetchedEvents)
+        // Remove saved Ticketmaster events in this area that Ticketmaster no longer lists
+        // (cancelled, or an "if necessary" game that wasn't needed). Only after a complete
+        // answer, only inside the searched window, and never events someone swiped on or
+        // marked attendance for (same rule as pruneEndedEvents).
+        if (ticketmasterComplete) {
+          const windowStart = new Date(searchedFrom.getTime() + 5 * 60 * 1000).toISOString()
+          const windowEnd = new Date(searchedFrom.getTime() + 47 * 60 * 60 * 1000).toISOString()
+          const saved = await all(
+            `SELECT id, latitude, longitude FROM events
+             WHERE id LIKE 'evt_%'
+               AND (provider = 'ticketmaster' OR provider IS NULL)
+               AND starts_at BETWEEN ? AND ?
+               AND id NOT IN (SELECT event_id FROM user_interactions)
+               AND id NOT IN (SELECT event_id FROM user_event_attendance)`,
+            [windowStart, windowEnd],
           )
+          const vanished = findVanishedEventIds(
+            saved,
+            fetchedEvents.map((event) => event.id),
+            { latitude: location.latitude, longitude: location.longitude, radiusMiles: toMiles(radius, unit) },
+          )
+          for (const id of vanished) await run('DELETE FROM events WHERE id = ?', [id])
         }
         // Providers swallow their own errors and return [], so an empty result might be a
         // failure. Only remember the sync when it actually returned events.
@@ -405,9 +425,14 @@ app.post('/api/events/sync', async (req, res, next) => {
         return fetchedEvents.length
       })()
       inFlightSyncs.set(areaKey, pending)
-      pending.finally(() => {
+      // Clean up on success and on failure. Using .finally() here would create a second
+      // promise that rejects with nobody handling it, and Node exits on an unhandled
+      // rejection, so one failed sync would take the whole API down. The error itself
+      // still reaches every caller through `await pending` below.
+      const clearInFlight = () => {
         if (inFlightSyncs.get(areaKey) === pending) inFlightSyncs.delete(areaKey)
-      })
+      }
+      pending.then(clearInFlight, clearInFlight)
     }
 
     const imported = await pending
@@ -443,6 +468,31 @@ app.get('/api/events/discover', async (req, res, next) => {
     const radiusMiles = toMiles(radius, unit)
 
     const { from, to } = getWindow()
+
+    // The events table holds every user's area, so only keep events near this user.
+    // Events without coordinates can't be placed, so they're only shown when the
+    // request has no location (or they're the built-in sample events).
+    const isNearUser = (event) => {
+      if (!hasUserLocation) return true
+      const d = haversineMiles(userLat, userLon, event.latitude, event.longitude)
+      return d != null && d <= radiusMiles
+    }
+
+    // Sample events are only a fallback: show them only when this area has no real
+    // events at all in the window. Swiped events still count as real, so swiping
+    // through every real event doesn't bring the samples back.
+    const realEventsInWindow = await all(
+      `SELECT latitude, longitude FROM events
+       WHERE starts_at BETWEEN ? AND ? AND id LIKE 'evt_%'`,
+      [from, to],
+    )
+    const areaHasRealEvents = realEventsInWindow.some(isNearUser)
+    // The samples move to their next showing once they've passed, so the fallback
+    // still has events on a server that has been running for days.
+    if (!areaHasRealEvents) await refreshSampleEvents()
+
+    // Leave out events this user swiped on, and the other showings of those events
+    // (same series within 3 days, so next week's run of a weekly event still shows).
     const events = await all(
       `SELECT e.*
        FROM events e
@@ -450,9 +500,17 @@ app.get('/api/events/discover', async (req, res, next) => {
          AND (e.id LIKE 'evt_%' OR e.id LIKE 'seed-%')
          AND NOT EXISTS (
            SELECT 1 FROM user_interactions ui
+           JOIN events x ON x.id = ui.event_id
            WHERE ui.session_id = ?
-             AND ui.event_id = e.id
              AND ui.action IN ('like', 'dislike')
+             AND (
+               x.id = e.id
+               OR (
+                 e.series_key IS NOT NULL
+                 AND x.series_key = e.series_key
+                 AND ABS(julianday(x.starts_at) - julianday(e.starts_at)) < 3
+               )
+             )
          )`,
       [from, to, sessionId],
     )
@@ -461,15 +519,16 @@ app.get('/api/events/discover', async (req, res, next) => {
       'SELECT category, weight FROM user_preferences WHERE session_id = ?',
       [sessionId],
     )
-    const prefMap = new Map(prefs.map((p) => [p.category, p.weight]))
+    const pickedCategories = new Set(prefs.map((p) => p.category))
 
     const tagRows = await all('SELECT tag, score FROM user_tag_scores WHERE session_id = ?', [
       sessionId,
     ])
     const userTagScores = new Map(tagRows.map((r) => [r.tag, r.score]))
 
+    // Several saved showings of one event count as one like.
     const historical = await all(
-      `SELECT e.category, ui.action, COUNT(*) as count
+      `SELECT e.category, ui.action, COUNT(DISTINCT COALESCE(e.series_key, e.id)) as count
        FROM user_interactions ui
        JOIN events e ON e.id = ui.event_id
        WHERE ui.session_id = ?
@@ -500,74 +559,40 @@ app.get('/api/events/discover', async (req, res, next) => {
       if (row.status === 'missed') scoreByCategory.set(row.category, current - row.count)
     }
 
-    // The events table holds every user's area, so only keep events near this user.
-    // Events without coordinates can't be placed, so they're only shown when the
-    // request has no location (or they're the built-in sample events).
-    const isNearUser = (event) => {
-      if (!hasUserLocation) return true
-      const d = haversineMiles(userLat, userLon, event.latitude, event.longitude)
-      return d != null && d <= radiusMiles
-    }
-
-    // Sample events are only a fallback: show them only when this area has no real
-    // events at all in the window. Swiped events still count as real, so swiping
-    // through every real event doesn't bring the samples back.
-    const realEventsInWindow = await all(
-      `SELECT latitude, longitude FROM events
-       WHERE starts_at BETWEEN ? AND ? AND id LIKE 'evt_%'`,
-      [from, to],
-    )
-    const areaHasRealEvents = realEventsInWindow.some(isNearUser)
-
     const nearby = events.filter((event) =>
       event.id.startsWith('seed-') ? !areaHasRealEvents : isNearUser(event),
     )
 
+    const dayKey = new Date().toISOString().slice(0, 10)
     const enriched = nearby.map((event) => {
       let tagScreeningScore = 0
       for (const tag of tasteSignals(event.tags)) {
         tagScreeningScore += userTagScores.get(tag) ?? 0
       }
 
-      const prefWeight = prefMap.get(event.category) ?? 0
+      // Onboarding picks are a head start, not a wall: a few swipes can outweigh them.
+      const prefBonus = pickedCategories.has(event.category) ? PREFERENCE_BONUS : 0
       const behaviorScore = scoreByCategory.get(event.category) ?? 0
 
       const distanceMiles = haversineMiles(userLat, userLon, event.latitude, event.longitude)
-      const hoursUntil =
-        (new Date(event.starts_at).getTime() - Date.now()) / (60 * 60 * 1000)
-      const dateRelevance = Math.max(0, 12 - Math.floor(hoursUntil))
-
-      const preferenceScore = prefWeight * 150 + tagScreeningScore * 22 + behaviorScore * 18
-      const score = preferenceScore + dateRelevance * 0.25
+      const preferenceScore = prefBonus + tagScreeningScore * 22 + behaviorScore * 18
 
       return {
         ...event,
         preferenceScore,
-        prefWeight,
         tagScreeningScore,
         behaviorScore,
         distanceMiles,
-        dateRelevance,
-        score,
-        tieBreak: Math.random(),
+        tieBreak: stableRandom(sessionId, event.id, dayKey),
       }
     })
 
-    enriched.sort((a, b) => {
-      if (b.preferenceScore !== a.preferenceScore) {
-        return b.preferenceScore - a.preferenceScore
-      }
-      const ta = new Date(a.starts_at).getTime()
-      const tb = new Date(b.starts_at).getTime()
-      if (ta !== tb) return ta - tb
-      const da = a.distanceMiles ?? 1e9
-      const db = b.distanceMiles ?? 1e9
-      if (da !== db) return da - db
-      return a.tieBreak - b.tieBreak
-    })
+    // Equal scores (everything, for a new user with no preference) go in a random
+    // order that stays put for the day.
+    enriched.sort((a, b) => b.preferenceScore - a.preferenceScore || a.tieBreak - b.tieBreak)
 
     res.json({
-      events: enriched.map(({ tieBreak, ...rest }) => rest),
+      events: mixInExploration(enriched).map(({ tieBreak, ...rest }) => rest),
     })
   } catch (error) {
     next(error)
@@ -627,6 +652,39 @@ app.get('/api/my-events', async (req, res, next) => {
          AND e.starts_at <= ?
        ORDER BY e.starts_at ASC`,
       [sessionId, sessionId, from, to],
+    )
+    res.json({ events })
+  } catch (error) {
+    next(error)
+  }
+})
+
+/** How far back the Past list on the Events tab reaches. */
+const PAST_EVENTS_MS = 14 * 24 * 60 * 60 * 1000
+
+/**
+ * Saved events that have ended in the last 14 days, newest first, with this user's
+ * attendance answer. Sample events are left out: they move to their next showing
+ * once they pass, so there is nothing real to have attended.
+ */
+app.get('/api/my-events/past', async (req, res, next) => {
+  try {
+    const sessionId = await actingId(req, req.query.sessionId)
+    const now = Date.now()
+    const events = await all(
+      `SELECT e.*, a.status AS attendance_status
+       FROM events e
+       LEFT JOIN user_event_attendance a
+         ON a.event_id = e.id AND a.session_id = ?
+       WHERE e.id IN (
+           SELECT event_id FROM user_interactions
+           WHERE session_id = ? AND action IN ('like', 'attended')
+         )
+         AND e.id LIKE 'evt_%'
+         AND e.ends_at <= ?
+         AND e.ends_at > ?
+       ORDER BY e.starts_at DESC`,
+      [sessionId, sessionId, new Date(now).toISOString(), new Date(now - PAST_EVENTS_MS).toISOString()],
     )
     res.json({ events })
   } catch (error) {

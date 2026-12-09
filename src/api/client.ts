@@ -25,7 +25,7 @@ export type AuthResult = {
   user: AuthUser
 }
 
-/** Relative `/api` uses the Vite dev proxy. On Vercel, set `VITE_API_BASE` to your API origin + `/api` (e.g. `https://your-api.railway.app/api`). */
+/** Relative `/api` uses the Vite dev proxy. On Vercel, set `VITE_API_BASE` to your API origin + `/api` (e.g. `https://your-service.onrender.com/api`). */
 const API_BASE = (import.meta.env.VITE_API_BASE ?? '/api').replace(/\/$/, '')
 
 function apiErrorHint(status: number, body: string) {
@@ -92,9 +92,13 @@ async function request<T>(path: string, options?: RequestOptions): Promise<T> {
   }
 }
 
+const swipeTarget = (eventIds: string | string[]) =>
+  typeof eventIds === 'string' ? { eventId: eventIds } : { eventIds }
+
 export const api = {
   getPreferences: (sessionId: string) =>
-    request<{ preferences: EventCategory[] }>(`/preferences/${sessionId}`),
+    // `onboarded` is missing from older servers: fall back to having categories.
+    request<{ preferences: EventCategory[]; onboarded?: boolean }>(`/preferences/${sessionId}`),
 
   savePreferences: (sessionId: string, categories: EventCategory[]) =>
     request<{ success: boolean }>('/preferences', {
@@ -133,23 +137,24 @@ export const api = {
     return request<{ events: EventItem[] }>(`/events/discover?${params.toString()}`)
   },
 
+  /** One swipe. Pass several ids for the showings of one event a user picked. */
   submitInteraction: (
     sessionId: string,
-    eventId: string,
+    eventIds: string | string[],
     action: 'like' | 'dislike',
   ) =>
     request<{ success: boolean }>('/interactions', {
       method: 'POST',
-      body: JSON.stringify({ sessionId, eventId, action }),
+      body: JSON.stringify({ sessionId, ...swipeTarget(eventIds), action }),
     }),
 
-  undoInteraction: (sessionId: string, eventId: string, action: 'like' | 'dislike') =>
+  undoInteraction: (sessionId: string, eventIds: string | string[], action: 'like' | 'dislike') =>
     request<{ success: boolean; removed: number }>('/interactions/undo', {
       method: 'POST',
-      body: JSON.stringify({ sessionId, eventId, action }),
+      body: JSON.stringify({ sessionId, ...swipeTarget(eventIds), action }),
     }),
 
-  setAttendance:(sessionId: string, eventId: string, status: 'attended' | 'missed') =>
+  setAttendance: (sessionId: string, eventId: string, status: 'attended' | 'missed') =>
     request<{ success: boolean }>('/attendance', {
       method: 'POST',
       body: JSON.stringify({ sessionId, eventId, status }),
@@ -206,4 +211,8 @@ export const api = {
       auth: link,
       body: JSON.stringify({ phone, code, guestSessionId: getSessionId() }),
     }),
+
+  /** Saved events that ended in the last 14 days, newest first. */
+  getPastEvents: (sessionId: string) =>
+    request<{ events: EventItem[] }>(`/my-events/past?sessionId=${encodeURIComponent(sessionId)}`),
 }

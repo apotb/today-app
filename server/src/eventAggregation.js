@@ -57,10 +57,13 @@ const titleSimilar = (a, b) => {
   return overlap / min >= 0.66
 }
 
+/**
+ * When two sources list the same event, the higher rank's fields win (the other fills
+ * gaps). Ticketmaster's structured data ranks first; the collector reads venue sites.
+ */
 const providerRank = (p) => {
-  if (p === 'ticketmaster') return 3
-  if (p === 'eventbrite') return 2
-  if (p === 'google-places') return 1
+  if (p === 'ticketmaster') return 2
+  if (p === 'collector') return 1
   return 0
 }
 

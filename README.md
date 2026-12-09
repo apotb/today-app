@@ -4,10 +4,10 @@ Today is a full-stack local event discovery app with a Tinder-style swipe interf
 
 ## How it works
 
-1. **Onboarding:** the user allows location and picks interest categories.
-2. **Home:** a swipe deck of events in the next 48 hours within the user's radius. Swipe right to save, left to skip, up for details. Each swipe updates the ranking and reorders the cards still in the deck.
-3. **My Events:** an hour-by-hour calendar of saved events for the next 48 hours. Tap an event for details and add-to-calendar links, or its ✕ to remove it (this undoes the like, so the event returns to the Home deck).
-4. **Settings:** sign in, change location, distance unit (miles or km), radius, force a fresh event refresh, or reset account data and start over.
+1. **Onboarding:** the user allows location and picks from 10 broad interests (each covers one or more event categories), or taps "No preference" to start with everything in a random order.
+2. **Home:** a swipe deck of events in the next 48 hours within the user's radius. Swipe right to save, left to skip, up for details. Each swipe updates the ranking and reorders the cards still in the deck. Above the deck, **Filter** narrows it to some of the 10 interests, and the vibe chips narrow it by mood: they drift slowly across the row, and a tap turns one on or off (the row can also be scrolled by hand). Left idle, the top card gives a small bounce now and then as a hint to swipe up for details. An event with several showings in the window (same series) is one card that lists those days (two days joined with "&", a longer run as a span) and the time, or "Varying times". Swiping it right asks which showings to save, and each one picked goes on the calendar at its own time; swiping it left skips them all.
+3. **My Events:** an hour-by-hour calendar of saved events for the next 48 hours. Tap an event for details and add-to-calendar links, or its ✕ to remove it (this undoes the like, so the event returns to the Home deck). The **Past** view lists saved events from the last 14 days with "I went" and "Didn't go" buttons; the answers feed the ranking. A "Remind me" prompt turns on browser notifications for saved events starting within 3 hours (web only, while the app is open).
+4. **Settings:** sign in, change location, distance unit (miles or km), radius, age-restricted events, and reminders, force a fresh event refresh, or reset account data and start over.
 
 Today works without an account. Each browser gets a random guest id in `localStorage` (`today.session.id`), and preferences, swipes, attendance, and taste scores are tied to it. Signing in from Settings keeps that data and syncs it to the person's other devices. Location, radius, and age filters stay on the device.
 
@@ -39,18 +39,20 @@ Later requests send `Authorization: Bearer`. The API uses the user id from that 
 2. If that area (location rounded to ~1 km, plus radius) was synced in the last **30 minutes**, the server skips the provider call and reuses stored events.
 3. Otherwise it fetches from Ticketmaster, normalizes the results, and merges duplicates (same title and venue around the same time). Each event gets a stable `evt_...` id.
 4. Events are upserted into the shared `events` table. Events that have ended and that nobody swiped on are pruned. Events with swipes are kept so saved events and swipe history aren't lost.
-5. `GET /api/events/discover` returns upcoming events within the user's radius that they haven't swiped on yet, ranked for that user. The built-in sample events only appear when there are no real events near the user at all.
+5. `GET /api/events/discover` returns upcoming events within the user's radius that they haven't swiped on yet, ranked for that user. Once a user swipes on one showing of an event, its other showings within 3 days are left out too. The built-in sample events only appear when there are no real events near the user at all.
 
 ### Ranking
 
 Events are sorted by a preference score built from:
 
-- the categories picked during onboarding (ranked by order picked)
+- the categories picked during onboarding: a flat boost of 100, so a few swipes can outweigh it
 - swipe history on that category: likes add, dislikes subtract
 - attendance: attended adds, missed subtracts
 - taste learned from swipes, within a category: genre, subgenre, time of day (morning, afternoon, evening, night), and price (free, under $25, under $75, $75+)
 
-A like adds 1 to each of that event's taste signals, a dislike subtracts 1, and undo reverses it. Marking attended adds 2; missed subtracts 1. The same signals on later events pick up that score. Ties are broken by start time, then distance.
+A like adds 1 to each of that event's taste signals, a dislike subtracts 1, and undo reverses it. Marking attended adds 2; missed subtracts 1. The same signals on later events pick up that score. Ties are broken in a random order that stays the same for that user all day, so a user with no preference starts with a shuffled deck.
+
+One card in every 4 comes from events the user hasn't shown interest in (score 0 or below, least disliked first), so swipes keep teaching the ranking about other kinds of events.
 
 ## Folder structure
 
@@ -87,8 +89,8 @@ Base URL locally: `http://localhost:4000/api`
 |---|---|
 | `GET /health` | Health check, returns `{ "ok": true }`. |
 | `GET /debug/providers` | Shows whether the Ticketmaster key is loaded. |
-| `GET /preferences/:sessionId` | Saved categories for a session. |
-| `POST /preferences` | Save onboarding categories: `{ sessionId, categories }`. |
+| `GET /preferences/:sessionId` | Saved categories for a session, and `onboarded` (true once onboarding is finished, including with no preference). |
+| `POST /preferences` | Save onboarding categories: `{ sessionId, categories }`. An empty `categories` means no preference. A bearer token saves for the signed-in user instead. |
 | `POST /account/reset` | Delete this session's preferences, swipes, attendance, and taste scores: `{ sessionId }`. Shared events stay. A bearer token resets the signed-in user instead. |
 | `GET /auth/providers` | Which sign-in methods are configured. |
 | `GET /auth/me` | The signed-in user. Requires a bearer token. |
@@ -102,11 +104,13 @@ Base URL locally: `http://localhost:4000/api`
 | `POST /auth/link/:provider` | Attach Google, Apple, email, or phone to the signed-in user. Email and phone send a code; verify with the routes above. |
 | `POST /events/sync` | Fetch events for an area: `{ sessionId, location: { latitude, longitude }, radius, unit, force? }`. Returns `cached: true` when the area was synced in the last 30 minutes; `force: true` skips the cache. |
 | `GET /events/discover` | Ranked feed. Query: `sessionId`, `latitude`, `longitude`, `radius`, `unit` (`miles` or `km`, default 25 miles). |
-| `POST /interactions` | Save a swipe: `{ sessionId, eventId, action: "like" \| "dislike" }`. |
-| `POST /attendance` | Save attendance: `{ sessionId, eventId, status: "attended" \| "missed" }`. |
+| `POST /interactions` | Save a swipe: `{ sessionId, eventId, action: "like" \| "dislike" }`. Send `eventIds` (an array) in place of `eventId` to save several showings of one event in one swipe; taste scores count it once. |
+| `POST /interactions/undo` | Undo a swipe (same body as `/interactions`). The event returns to the feed and its taste scores are reversed. |
+| `POST /attendance` | Save attendance: `{ sessionId, eventId, status: "attended" \| "missed" }`. Changing the answer reverses the earlier answer's taste scores. |
 | `GET /events/:eventId` | Single event. |
 | `GET /events/:eventId/calendar.ics` | One event as an Apple Calendar file. |
 | `GET /my-events?sessionId=...` | Saved events for roughly the next 4 days, with `attendance_status`. |
+| `GET /my-events/past?sessionId=...` | Saved events that ended in the last 14 days, newest first, with `attendance_status`. Sample events are left out. |
 
 ### Examples
 
@@ -140,7 +144,8 @@ curl -X POST http://localhost:4000/api/attendance \
 | Table | Holds |
 |---|---|
 | `events` | All synced events, shared by every user: id, title, description, `starts_at`, `ends_at`, `cost` (null = price not listed), `image_url`, category, location, address, latitude, longitude, tags (JSON, including `genre:`, `subgenre:`, `time:`, and `price:` signals), `source_url`, `series_key`, `age_min` (18, 21, or empty when the event is not age-restricted). |
-| `user_preferences` | Categories picked at onboarding, with a weight per session. |
+| `user_preferences` | Categories picked at onboarding, per session. Each counts the same. |
+| `user_onboarding` | Sessions that finished onboarding (needed for "no preference", which saves no categories). |
 | `user_questionnaire_answers` | Leftover from the removed onboarding quiz. No longer written or read. |
 | `user_tag_scores` | Per-session scores for genre, time-of-day, and price signals, updated by swipes and attendance. |
 | `user_interactions` | Swipes (`like`, `dislike`) and `attended`, unique per session/event/action. |
@@ -194,7 +199,7 @@ The Vercel project is only the static frontend. The API runs on a Node host (Ren
 
 ### Notes
 
-- Render's free tier stores SQLite on an **ephemeral** disk, so data resets on restarts and redeploys. For a durable database, add a Render disk and set `TODAY_DB_PATH` (e.g. `/mnt/data/today.db`).
+- `render.yaml` attaches a 1 GB disk at `/var/data` and sets `TODAY_DB_PATH=/var/data/today.db`, so the database survives restarts and redeploys. Render disks need a paid instance; on the free tier, remove the `disk` block and `TODAY_DB_PATH`, and expect the database to reset on every restart.
 - Free services **sleep** when idle; the first request can take 30–60s.
 - Build out of memory: keep the build command `npm ci --omit=dev` (see `render.yaml`).
 - Node version: the API needs **Node 22.13+**; `render.yaml` sets `NODE_VERSION=22`.
@@ -241,7 +246,43 @@ These accounts are created outside the repo.
 
 ## Event sources
 
-Ticketmaster is currently the only source. New sources go in `fetchExternalEvents` in `server/src/eventsProvider.js`; results from multiple sources are merged and deduplicated automatically.
+Ticketmaster is currently the only source. New sources go in `fetchExternalEvents` in `server/src/eventsProvider.js`; results from multiple sources are merged and deduplicated automatically. The collector (below) is the planned second source.
 
 - **Eventbrite** was removed: its public event search API was shut down in 2019–2020, and the current API only lists events owned by your own organization.
 - **Google Places** was removed: it returned venues (not events) with made-up start times, and its photo URLs exposed the API key.
+
+## Collector integration (planned)
+
+The collector is a separate program that finds events on venue and local websites. It is not connected yet. This section is the plan, so the app side is ready when it is.
+
+### How events get in
+
+The collector runs on its own machine and **pushes** events to the API. The API never calls into the collector's network, so that machine stays private. The planned route is `POST /api/collector/events`, accepted only with a shared secret (`COLLECTOR_TOKEN` on the server, sent as `Authorization: Bearer <token>`).
+
+On the server, pushed events follow the same path as Ticketmaster's:
+
+1. Validate each event (zod).
+2. `aggregateAndDedupeEvents` (`eventAggregation.js`) merges duplicates and assigns stable `evt_` ids.
+3. `saveEvents` (`eventStore.js`) upserts them into the shared `events` table with `provider = 'collector'`.
+
+### Event shape the collector sends
+
+| Field | Notes |
+|---|---|
+| `title`, `description` | Plain text. |
+| `startsAt`, `endsAt` | ISO 8601 in UTC. Convert from the venue's local time; `zonedTimeToIso` in `eventsProvider.js` does this. |
+| `localTime` | Venue-local `HH:MM:SS`, used for the time-of-day taste tag. |
+| `cost` | Lowest price as a number, `0` for free, `null` when the site doesn't say. Never guess `0`. |
+| `category` | One of the ids in `server/src/categoryTags.js`. |
+| `location`, `address` | Venue name and street address. |
+| `latitude`, `longitude` | Required. Events without coordinates never reach the feed. |
+| `imageUrl`, `sourceUrl` | The event's own page for `sourceUrl`. |
+| `ageMin` | `18`, `21`, or `null`. |
+| `genre`, `subgenre` | Optional, for taste tags (`buildTasteTags` in `taste.js`). |
+
+### Open questions to settle while building it
+
+- **Duplicates across sources.** Deduplication only compares events in the same batch. Ticketmaster syncs and collector pushes arrive separately, so an event both list under slightly different names or times becomes two cards. Incoming events need to be checked against stored events at the same venue and time.
+- **Which source wins.** An upsert replaces every field, including `provider`. If a collector push overwrites a Ticketmaster event, Ticketmaster's cancellation cleanup (`vanishedEvents.js`, Ticketmaster only) stops covering it. Merging with the stored row (as `mergePair` does) avoids this.
+- **Removing cancelled events.** The collector needs its own way to remove events a site stops listing, since the Ticketmaster cleanup won't touch them.
+- **Sample events.** Any stored `evt_` event near the user counts as real, so once the collector covers an area, the sample events stop showing there.

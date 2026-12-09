@@ -1,44 +1,31 @@
 import { useState } from 'react'
-import { CATEGORY_GROUPS } from '../lib/categoryGroups'
-import { CATEGORY_OPTIONS, type EventCategory } from '../types/models'
+import { categoriesForInterests, INTERESTS, type InterestId } from '../lib/interests'
+import type { EventCategory } from '../types/models'
 
 type Props = {
+  /** The event categories the picked interests cover. Empty means no preference. */
   onSubmit: (categories: EventCategory[]) => Promise<void>
 }
 
-const categoryById = new Map(CATEGORY_OPTIONS.map((category) => [category.id, category]))
-
-function selectedCountLabel(count: number) {
-  return count === 1 ? '1 selected' : `${count} selected`
-}
-
 export function PreferenceQuiz({ onSubmit }: Props) {
-  const [selected, setSelected] = useState<EventCategory[]>([])
-  const [saving, setSaving] = useState(false)
+  const [selected, setSelected] = useState<InterestId[]>([])
+  const [saving, setSaving] = useState<'picked' | 'none' | null>(null)
   const [error, setError] = useState('')
 
-  const toggle = (category: EventCategory) => {
+  const toggle = (id: InterestId) => {
     setError('')
-    setSelected((current) =>
-      current.includes(category)
-        ? current.filter((c) => c !== category)
-        : [...current, category],
-    )
+    setSelected((current) => (current.includes(id) ? current.filter((c) => c !== id) : [...current, id]))
   }
 
-  const finish = async () => {
-    if (selected.length === 0) {
-      setError('Choose at least one category.')
-      return
-    }
-    setSaving(true)
+  const finish = async (choice: 'picked' | 'none') => {
+    setSaving(choice)
     setError('')
     try {
-      await onSubmit(selected)
+      await onSubmit(choice === 'none' ? [] : categoriesForInterests(selected))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to save preferences.')
     } finally {
-      setSaving(false)
+      setSaving(null)
     }
   }
 
@@ -46,60 +33,57 @@ export function PreferenceQuiz({ onSubmit }: Props) {
     <section className="onboarding-panel categories-step">
       <header className="categories-header">
         <h1>What are you into?</h1>
-        <p className="status categories-help">Choose as many as you like.</p>
+        <p className="status categories-help">
+          Pick a few. You&apos;ll still see some other things, and your swipes teach Today what you like.
+        </p>
       </header>
       <div className="category-scroll">
-        {CATEGORY_GROUPS.map((group) => (
-          <section key={group.label} className="category-group">
-            <h2 className="category-group-label">{group.label}</h2>
-            <div className="category-list" role="group" aria-label={group.label}>
-              {group.ids.map((id) => {
-                const category = categoryById.get(id)
-                if (!category) return null
-                const active = selected.includes(category.id)
-                return (
-                  <button
-                    key={category.id}
-                    type="button"
-                    className={`category-card ${active ? 'active' : ''}`}
-                    aria-pressed={active}
-                    onClick={() => toggle(category.id)}
-                    disabled={saving}
-                  >
-                    <span className="emoji" aria-hidden="true">
-                      {category.icon}
-                    </span>
-                    <span className="category-name">{category.name}</span>
-                    <span className={`category-check ${active ? 'on' : ''}`} aria-hidden="true">
-                      <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                        <path
-                          d="M2.5 6.2 4.8 8.5 9.5 3.5"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-          </section>
-        ))}
+        <div className="category-list" role="group" aria-label="Interests">
+          {INTERESTS.map((interest) => {
+            const active = selected.includes(interest.id)
+            return (
+              <button
+                key={interest.id}
+                type="button"
+                className={`category-card ${active ? 'active' : ''}`}
+                aria-pressed={active}
+                onClick={() => toggle(interest.id)}
+                disabled={saving !== null}
+              >
+                <span className="category-name">{interest.label}</span>
+                <span className={`category-check ${active ? 'on' : ''}`} aria-hidden="true">
+                  <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+                    <path
+                      d="M2.5 6.2 4.8 8.5 9.5 3.5"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </span>
+              </button>
+            )
+          })}
+        </div>
       </div>
       <div className="categories-footer">
         {error ? <p className="error">{error}</p> : null}
-        <p className="categories-count" aria-live="polite">
-          {selectedCountLabel(selected.length)}
-        </p>
         <button
           type="button"
           className="btn btn-primary categories-continue"
-          onClick={() => void finish()}
-          disabled={saving}
+          onClick={() => void finish('picked')}
+          disabled={saving !== null || selected.length === 0}
         >
-          {saving ? 'Saving...' : 'See events'}
+          {saving === 'picked' ? 'Saving...' : selected.length === 0 ? 'Pick at least one' : 'See events'}
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost categories-continue categories-skip"
+          onClick={() => void finish('none')}
+          disabled={saving !== null}
+        >
+          {saving === 'none' ? 'Saving...' : 'No preference, show me everything'}
         </button>
       </div>
     </section>

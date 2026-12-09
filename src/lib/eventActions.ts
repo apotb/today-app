@@ -3,11 +3,9 @@ import { formatDateTime12h } from './format'
 
 const CATEGORY_BY_ID = new Map(CATEGORY_OPTIONS.map((c) => [c.id as string, c]))
 
-/** "🎵 Music & Nightlife" instead of the raw id "music-nightlife". */
-export const categoryLabel = (category: EventCategory | string) => {
-  const option = CATEGORY_BY_ID.get(category)
-  return option ? `${option.icon} ${option.name}` : category
-}
+/** "Music & Nightlife" instead of the raw id "music-nightlife". */
+export const categoryLabel = (category: EventCategory | string) =>
+  CATEGORY_BY_ID.get(category)?.name ?? category
 
 /** The event's own page (tickets, details), only if it's a normal web link. */
 export const eventPageUrl = (event: EventItem): string | null => {

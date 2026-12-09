@@ -48,7 +48,8 @@ const get = (sql, params = []) => {
 /**
  * Sample events happen at realistic times of day: the next time the clock reaches
  * `hour:minute` (server local time), at least 30 minutes from now, so a "night tour"
- * isn't scheduled for 3 AM. Returns { startsAt, endsAt } as ISO strings.
+ * isn't scheduled for 3 AM. Returns { startsAt, endsAt } as ISO strings. Each sample's
+ * `schedule` is [hour, minute, durationHours].
  */
 const nextAt = (hour, minute, durationHours) => {
   const start = new Date()
@@ -63,7 +64,7 @@ const seedEvents = [
     id: 'seed-sunrise-harbor-run',
     title: 'Sunrise Harbor Run',
     description: 'Join a community-paced 5K run along the waterfront.',
-    ...nextAt(8, 0, 2),
+    schedule: [8, 0, 2],
     cost: 0,
     imageUrl: 'https://images.unsplash.com/photo-1461896836934-ffe607ba8211?w=900&q=80',
     category: 'sports-fitness',
@@ -74,7 +75,7 @@ const seedEvents = [
     id: 'seed-downtown-jazz-night',
     title: 'Downtown Jazz Night',
     description: 'Enjoy live local jazz artists with open seating.',
-    ...nextAt(20, 0, 3),
+    schedule: [20, 0, 3],
     cost: 15,
     imageUrl: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=900&q=80',
     category: 'music-nightlife',
@@ -86,7 +87,7 @@ const seedEvents = [
     id: 'seed-neighborhood-cleanup',
     title: 'Neighborhood Trail Cleanup',
     description: 'Join a volunteer team to help clean nearby city trails.',
-    ...nextAt(10, 0, 2),
+    schedule: [10, 0, 2],
     cost: 0,
     imageUrl: 'https://images.unsplash.com/photo-1593113630400-ea4288922497?w=900&q=80',
     category: 'volunteering-community',
@@ -97,7 +98,7 @@ const seedEvents = [
     id: 'seed-city-museum-tour',
     title: 'City Museum Night Tour',
     description: 'Take an after-hours guided tour through rotating exhibits.',
-    ...nextAt(19, 0, 2),
+    schedule: [19, 0, 2],
     cost: 22,
     imageUrl: 'https://images.unsplash.com/photo-1518998053901-5348d3961a04?w=900&q=80',
     category: 'arts-culture',
@@ -109,7 +110,7 @@ const seedEvents = [
     id: 'seed-street-food-social',
     title: 'Street Food Social',
     description: 'Explore pop-up food stalls and local live performers.',
-    ...nextAt(17, 30, 3),
+    schedule: [17, 30, 3],
     cost: 8,
     imageUrl: 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=900&q=80',
     category: 'food-drink',
@@ -120,7 +121,7 @@ const seedEvents = [
     id: 'seed-startup-pitch-practice',
     title: 'Startup Pitch Practice Session',
     description: 'Practice short pitches and get peer feedback in a friendly setting.',
-    ...nextAt(18, 30, 2),
+    schedule: [18, 30, 2],
     cost: 0,
     imageUrl: 'https://images.unsplash.com/photo-1556761175-4b46a572b786?w=900&q=80',
     category: 'entrepreneurship-startups',
@@ -128,6 +129,45 @@ const seedEvents = [
     address: '87 Innovation Blvd, Tech Park',
   },
 ]
+
+/**
+ * Makes sure every sample event exists and is upcoming. A sample whose start time has
+ * passed moves to its next showing, and swipes on the old showing are cleared, the same
+ * as on startup. Called on startup and by discover when an area has no real events, so
+ * the fallback keeps working on a server that stays up for days.
+ */
+export const refreshSampleEvents = async () => {
+  const nowIso = new Date().toISOString()
+  for (const event of seedEvents) {
+    const existing = await get('SELECT starts_at FROM events WHERE id = ?', [event.id])
+    if (existing && existing.starts_at > nowIso) continue
+    if (existing) {
+      await run('DELETE FROM user_interactions WHERE event_id = ?', [event.id])
+      await run('DELETE FROM user_event_attendance WHERE event_id = ?', [event.id])
+    }
+    const { startsAt, endsAt } = nextAt(...event.schedule)
+    await run(
+      `INSERT INTO events (
+        id, title, description, starts_at, ends_at, cost, image_url, category, location, address,
+        age_min
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET starts_at = excluded.starts_at, ends_at = excluded.ends_at`,
+      [
+        event.id,
+        event.title,
+        event.description,
+        startsAt,
+        endsAt,
+        event.cost,
+        event.imageUrl,
+        event.category,
+        event.location,
+        event.address ?? event.location,
+        event.ageMin ?? null,
+      ],
+    )
+  }
+}
 
 const ensureColumn = async (table, column, definition) => {
   const columns = await all(`PRAGMA table_info(${table})`)
@@ -160,6 +200,9 @@ export const initDb = async () => {
   await ensureColumn('events', 'source_url', 'TEXT')
   await ensureColumn('events', 'series_key', 'TEXT')
   await ensureColumn('events', 'age_min', 'INTEGER')
+  // Which source an event came from ('ticketmaster' for now), so a sync only removes
+  // events from the source it just asked. Rows saved before this column are Ticketmaster's.
+  await ensureColumn('events', 'provider', 'TEXT')
 
   await run(`
     CREATE TABLE IF NOT EXISTS user_tag_scores (
@@ -177,6 +220,15 @@ export const initDb = async () => {
       weight INTEGER NOT NULL DEFAULT 1,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY (session_id, category)
+    )
+  `)
+
+  // Sessions that finished onboarding. Choosing "no preference" saves no categories,
+  // so this is how the app knows not to ask again.
+  await run(`
+    CREATE TABLE IF NOT EXISTS user_onboarding (
+      session_id TEXT PRIMARY KEY,
+      completed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )
   `)
 
@@ -280,7 +332,8 @@ export const initDb = async () => {
   await run(`CREATE INDEX IF NOT EXISTS auth_challenges_link ON auth_challenges(link_hash)`)
 
   // Sample events are recreated on every start so their times stay relative to "now".
-  // Remove the old copies (and any swipes on them) before re-seeding below.
+  // Remove the old copies (and any swipes on them) before re-seeding below. Real events
+  // already stored don't stop this: the samples are the fallback for areas without any.
   const seedEventFilter = `SELECT id FROM events WHERE id LIKE 'seed-%'`
   await run(`DELETE FROM user_interactions WHERE event_id IN (${seedEventFilter})`)
   await run(`DELETE FROM user_event_attendance WHERE event_id IN (${seedEventFilter})`)
@@ -296,30 +349,12 @@ export const initDb = async () => {
   await run(`DELETE FROM user_event_attendance WHERE event_id IN (${googlePlacesEventFilter})`)
   await run(`DELETE FROM events WHERE id IN (${googlePlacesEventFilter})`)
 
-  const row = await get('SELECT COUNT(*) as count FROM events')
-  if (row?.count === 0) {
-    for (const event of seedEvents) {
-      await run(
-        `INSERT INTO events (
-          id, title, description, starts_at, ends_at, cost, image_url, category, location, address,
-          age_min
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          event.id,
-          event.title,
-          event.description,
-          event.startsAt,
-          event.endsAt,
-          event.cost,
-          event.imageUrl,
-          event.category,
-          event.location,
-          event.address ?? event.location,
-          event.ageMin ?? null,
-        ],
-      )
-    }
-  }
+  await refreshSampleEvents()
+
+  // Events without a description used to get this filler. The app now leaves the line out.
+  await run(`UPDATE events SET description = '' WHERE description = ?`, [
+    'Details for this event are available from the ticket or venue link.',
+  ])
 
   // Ticketmaster's yes/no flag is not stored, so this only recovers 18+ and 21+
   // wording already saved on the event. The flag is applied on the next sync.

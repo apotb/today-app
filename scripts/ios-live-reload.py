@@ -17,7 +17,7 @@ PORT = os.environ.get("IOS_DEV_PORT", "5173")
 RELEASE_API = "https://today-app-api.onrender.com/api"
 
 FALLBACK = {
-    "appId": "com.apotb.today",
+    "appId": "com.wdul.today",
     "appName": "Today",
     "webDir": "dist",
     "backgroundColor": "#f2f8f2",

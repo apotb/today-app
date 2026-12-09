@@ -9,6 +9,7 @@ import {
 } from '../lib/location'
 import { dispatchFeedRefresh } from '../lib/feedEvents'
 import { getAuthToken, getSessionId, resetEverythingLocal, resetLocalAccount } from '../lib/session'
+import { enableReminders, getReminderPermission, onRemindersChanged } from '../lib/notifications'
 import {
   MAX_RADIUS,
   MIN_RADIUS,
@@ -62,10 +63,16 @@ export function SettingsPage() {
 
   const changeUnit = (next: DistanceUnit) => {
     if (next === unit) return
-    const nextRadius = convertRadius(radius, unit, next)
-    setRadius(nextRadius)
+    // The unit saves right away, but the radius only saves with "Save radius". Convert
+    // the saved radius for storage and the slider's (maybe unsaved) value for display.
+    const saved = getStoredDiscoverySettings()
+    saveDiscoverySettings({
+      ...saved,
+      radius: convertRadius(saved.radius, saved.unit, next),
+      unit: next,
+    })
+    setRadius(convertRadius(radius, unit, next))
     setUnit(next)
-    saveDiscoverySettings({ ...getStoredDiscoverySettings(), radius: nextRadius, unit: next })
     setError('')
   }
 
@@ -81,6 +88,8 @@ export function SettingsPage() {
     try {
       const location = await requestBrowserLocation()
       saveStoredLocation(location)
+      // Home keeps showing the old area's deck until it reloads for the new location.
+      dispatchFeedRefresh()
       setError('')
       setConfirmation('location')
     } catch (e) {
@@ -279,6 +288,7 @@ export function SettingsPage() {
             />
           </div>
         </section>
+        <RemindersPanel />
         <section className="panel settings-panel">
           <h2>Location</h2>
           <p>Useful if you're seeing events far away from you.</p>
@@ -386,6 +396,44 @@ export function SettingsPage() {
         : null}
       <SignInSheet open={signInOpen} onClose={() => setSignInOpen(false)} />
     </div>
+  )
+}
+
+/** Hidden where the browser has no notifications (including the iOS app for now). */
+function RemindersPanel() {
+  const [permission, setPermission] = useState(getReminderPermission)
+
+  useEffect(() => onRemindersChanged(() => setPermission(getReminderPermission())), [])
+
+  if (permission === 'unsupported') return null
+
+  return (
+    <section className="panel settings-panel">
+      <h2>Reminders</h2>
+      {permission === 'granted' ? (
+        <p>
+          On. You&apos;ll get a notification up to 3 hours before a saved event starts, while Today is
+          open. To turn them off, block notifications for this site in your browser settings.
+        </p>
+      ) : null}
+      {permission === 'denied' ? (
+        <p>Notifications are blocked for this site. Allow them in your browser settings to get reminders.</p>
+      ) : null}
+      {permission === 'default' ? (
+        <>
+          <p>Get a notification before a saved event starts.</p>
+          <div className="settings-action-row">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => void enableReminders().then(setPermission)}
+            >
+              Turn on reminders
+            </button>
+          </div>
+        </>
+      ) : null}
+    </section>
   )
 }
 
