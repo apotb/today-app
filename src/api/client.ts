@@ -1,6 +1,29 @@
 import type { EventCategory, EventItem } from '../types/models'
 import type { StoredLocation } from '../lib/location'
 import type { DistanceUnit } from '../lib/discoverySettings'
+import { getAuthToken, getSessionId, setAuthToken } from '../lib/session'
+
+export type AuthProviderName = 'google' | 'apple' | 'email' | 'phone'
+
+export type AuthUser = {
+  id: string
+  displayName: string | null
+  email: string | null
+  phone: string | null
+  providers: AuthProviderName[]
+}
+
+export type AuthProviders = {
+  google: boolean
+  apple: boolean
+  email: boolean
+  phone: boolean
+}
+
+export type AuthResult = {
+  token: string
+  user: AuthUser
+}
 
 /** Relative `/api` uses the Vite dev proxy. On Vercel, set `VITE_API_BASE` to your API origin + `/api` (e.g. `https://your-service.onrender.com/api`). */
 const API_BASE = (import.meta.env.VITE_API_BASE ?? '/api').replace(/\/$/, '')
@@ -29,20 +52,30 @@ const apiFetch: typeof fetch = (input, init) => {
   return (capFetch ?? fetch)(input, init)
 }
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const method = (options?.method ?? 'GET').toUpperCase()
+type RequestOptions = RequestInit & { auth?: boolean }
+
+async function request<T>(path: string, options?: RequestOptions): Promise<T> {
+  const { auth = true, ...rest } = options ?? {}
+  const method = (rest.method ?? 'GET').toUpperCase()
   const bust = method === 'GET' ? `${path.includes('?') ? '&' : '?'}_=${Date.now()}` : ''
+  const token = auth ? getAuthToken() : null
+  const headers = new Headers(rest.headers)
+  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  if (token) headers.set('Authorization', `Bearer ${token}`)
   const response = await apiFetch(`${API_BASE}${path}${bust}`, {
-    headers: { 'Content-Type': 'application/json', ...(options?.headers ?? {}) },
-    ...options,
+    ...rest,
+    headers,
     cache: 'no-store',
-    signal: options?.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal: rest.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
   const text = await response.text()
   if (!response.ok) {
     if (text.trimStart().startsWith('{')) {
       try {
         const body = JSON.parse(text) as { message?: string }
+        if (response.status === 401 && token && body.message === 'Sign in again.') {
+          setAuthToken(null)
+        }
         throw new Error(body.message ?? apiErrorHint(response.status, text))
       } catch (e) {
         if (e instanceof Error && !(e instanceof SyntaxError)) throw e
@@ -129,6 +162,55 @@ export const api = {
 
   getMyEvents: (sessionId: string) =>
     request<{ events: EventItem[] }>(`/my-events?sessionId=${encodeURIComponent(sessionId)}`),
+
+  authProviders: () => request<AuthProviders>('/auth/providers'),
+
+  authMe: () => request<{ user: AuthUser }>('/auth/me'),
+
+  logout: () =>
+    request<{ success: boolean }>('/auth/logout', { method: 'POST', body: '{}' }),
+
+  signInGoogle: (idToken: string, link: boolean) =>
+    request<AuthResult>(link ? '/auth/link/google' : '/auth/google', {
+      method: 'POST',
+      auth: link,
+      body: JSON.stringify({ idToken, guestSessionId: getSessionId() }),
+    }),
+
+  signInApple: (idToken: string, fullName: string | null, link: boolean) =>
+    request<AuthResult>(link ? '/auth/link/apple' : '/auth/apple', {
+      method: 'POST',
+      auth: link,
+      body: JSON.stringify({ idToken, fullName, guestSessionId: getSessionId() }),
+    }),
+
+  startEmail: (email: string, link: boolean) =>
+    request<{ sent: boolean }>(link ? '/auth/link/email' : '/auth/email/start', {
+      method: 'POST',
+      auth: link,
+      body: JSON.stringify({ email }),
+    }),
+
+  verifyEmail: (body: { email?: string; code?: string; token?: string }, link: boolean) =>
+    request<AuthResult>('/auth/email/verify', {
+      method: 'POST',
+      auth: link,
+      body: JSON.stringify({ ...body, guestSessionId: getSessionId() }),
+    }),
+
+  startPhone: (phone: string, link: boolean) =>
+    request<{ sent: boolean }>(link ? '/auth/link/phone' : '/auth/phone/start', {
+      method: 'POST',
+      auth: link,
+      body: JSON.stringify({ phone }),
+    }),
+
+  verifyPhone: (phone: string, code: string, link: boolean) =>
+    request<AuthResult>('/auth/phone/verify', {
+      method: 'POST',
+      auth: link,
+      body: JSON.stringify({ phone, code, guestSessionId: getSessionId() }),
+    }),
 
   /** Saved events that ended in the last 14 days, newest first. */
   getPastEvents: (sessionId: string) =>

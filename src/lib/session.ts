@@ -4,6 +4,7 @@ import {
 } from './onboardingStorage'
 
 const SESSION_KEY = 'today.session.id'
+const AUTH_TOKEN_KEY = 'today.auth.token'
 
 /** Earlier build stored this on first like. */
 const LEGACY_FIRST_LIKE_HINT_KEY = 'today.hint.firstLikeEventsTab'
@@ -38,6 +39,34 @@ export const getSessionId = () => {
     if (memoryFallback) return memoryFallback
     memoryFallback = createSessionId()
     return memoryFallback
+  }
+}
+
+export const getAuthToken = () => {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY)
+  } catch {
+    return null
+  }
+}
+
+export const setAuthToken = (token: string | null) => {
+  try {
+    if (token) localStorage.setItem(AUTH_TOKEN_KEY, token)
+    else localStorage.removeItem(AUTH_TOKEN_KEY)
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** Drop the sign-in token and start a fresh guest id. Server data for the account stays. */
+export const signOutLocal = () => {
+  setAuthToken(null)
+  memoryFallback = null
+  try {
+    localStorage.removeItem(SESSION_KEY)
+  } catch {
+    /* storage unavailable */
   }
 }
 

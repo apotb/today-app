@@ -7,9 +7,24 @@ Today is a full-stack local event discovery app with a Tinder-style swipe interf
 1. **Onboarding:** the user allows location and picks from 10 broad interests (each covers one or more event categories), or taps "No preference" to start with everything in a random order.
 2. **Home:** a swipe deck of events in the next 48 hours within the user's radius. Swipe right to save, left to skip, up for details. Each swipe updates the ranking and reorders the cards still in the deck. Above the deck, **Filter** narrows it to some of the 10 interests, and the vibe chips narrow it by mood: they drift slowly across the row, and a tap turns one on or off (the row can also be scrolled by hand). Left idle, the top card gives a small bounce now and then as a hint to swipe up for details. An event with several showings in the window (same series) is one card that lists those days (two days joined with "&", a longer run as a span) and the time, or "Varying times". Swiping it right asks which showings to save, and each one picked goes on the calendar at its own time; swiping it left skips them all.
 3. **My Events:** an hour-by-hour calendar of saved events for the next 48 hours. Tap an event for details and add-to-calendar links, or its ✕ to remove it (this undoes the like, so the event returns to the Home deck). The **Past** view lists saved events from the last 14 days with "I went" and "Didn't go" buttons; the answers feed the ranking. A "Remind me" prompt turns on browser notifications for saved events starting within 3 hours (web only, while the app is open).
-4. **Settings:** change location, distance unit (miles or km), radius, age-restricted events, and reminders, force a fresh event refresh, or reset account data and start over.
+4. **Settings:** sign in, change location, distance unit (miles or km), radius, age-restricted events, and reminders, force a fresh event refresh, or reset account data and start over.
 
-There are no accounts yet. Each browser gets a random session id stored in `localStorage` (`today.session.id`), and all preferences and swipes are tied to it.
+Today works without an account. Each browser gets a random guest id in `localStorage` (`today.session.id`), and preferences, swipes, attendance, and taste scores are tied to it. Signing in from Settings keeps that data and syncs it to the person's other devices. Location, radius, and age filters stay on the device.
+
+### Accounts
+
+Sign-in is optional. The methods that appear depend on which env vars are set:
+
+- **Google** on the website, the iOS app, and later Android.
+- **Apple** on the website and iOS. Hidden on Android.
+- **Email** via Resend: a 6-digit code and a link. The link opens the website (`/auth/email`). The iOS app uses the code, because a link from Mail opens Safari.
+- **Phone** via Twilio: a 6-digit text code. A 10-digit number is treated as a US number.
+
+Google, Apple, and email with the same verified address are one account. A phone number stays separate until it is added while signed in. If that sign-in already belongs to someone else, linking stops instead of merging two people.
+
+The first successful sign-in on a device sends the guest id once. The API copies that guest's rows onto the user and deletes the guest copies: preferences keep the higher weight, swipes are unioned (the account wins if both swiped the same event), attendance keeps the account's status, and taste scores are added.
+
+Later requests send `Authorization: Bearer`. The API uses the user id from that token and ignores `sessionId`. Guest requests keep sending `sessionId`. Tokens last 30 days, are stored only as a hash, and live in `localStorage` (`today.auth.token`). Sign out drops the token and starts a new guest id on that device. Reset clears preferences, swipes, attendance, and taste for whoever is active, and does not delete the login.
 
 ## System architecture
 
@@ -45,6 +60,7 @@ One card in every 4 comes from events the user hasn't shown interest in (score 0
 today-app/
   server/src/
     index.js             Express app and all API routes
+    auth.js              Sign-in, sessions, and guest merge
     db.js                SQLite setup, schema, sample events
     eventsProvider.js    Ticketmaster fetch + normalization
     eventAggregation.js  Merge/dedupe across sources, stable ids, image fallbacks
@@ -74,8 +90,18 @@ Base URL locally: `http://localhost:4000/api`
 | `GET /health` | Health check, returns `{ "ok": true }`. |
 | `GET /debug/providers` | Shows whether the Ticketmaster key is loaded. |
 | `GET /preferences/:sessionId` | Saved categories for a session, and `onboarded` (true once onboarding is finished, including with no preference). |
-| `POST /preferences` | Save onboarding categories: `{ sessionId, categories }`. An empty `categories` means no preference. |
-| `POST /account/reset` | Delete this session's preferences, swipes, attendance, and taste scores: `{ sessionId }`. Shared events stay. |
+| `POST /preferences` | Save onboarding categories: `{ sessionId, categories }`. An empty `categories` means no preference. A bearer token saves for the signed-in user instead. |
+| `POST /account/reset` | Delete this session's preferences, swipes, attendance, and taste scores: `{ sessionId }`. Shared events stay. A bearer token resets the signed-in user instead. |
+| `GET /auth/providers` | Which sign-in methods are configured. |
+| `GET /auth/me` | The signed-in user. Requires a bearer token. |
+| `POST /auth/logout` | Delete the current session token. |
+| `POST /auth/google` | `{ idToken, guestSessionId? }`. Verifies a Google ID token and returns `{ token, user }`. |
+| `POST /auth/apple` | `{ idToken, fullName?, guestSessionId? }`. Verifies an Apple identity token. |
+| `POST /auth/email/start` | `{ email }`. Sends a code and a link. |
+| `POST /auth/email/verify` | `{ email, code }` or `{ token }`, plus optional `guestSessionId`. |
+| `POST /auth/phone/start` | `{ phone }`. Sends a text code. |
+| `POST /auth/phone/verify` | `{ phone, code, guestSessionId? }`. |
+| `POST /auth/link/:provider` | Attach Google, Apple, email, or phone to the signed-in user. Email and phone send a code; verify with the routes above. |
 | `POST /events/sync` | Fetch events for an area: `{ sessionId, location: { latitude, longitude }, radius, unit, force? }`. Returns `cached: true` when the area was synced in the last 30 minutes; `force: true` skips the cache. |
 | `GET /events/discover` | Ranked feed. Query: `sessionId`, `latitude`, `longitude`, `radius`, `unit` (`miles` or `km`, default 25 miles). |
 | `POST /interactions` | Save a swipe: `{ sessionId, eventId, action: "like" \| "dislike" }`. Send `eventIds` (an array) in place of `eventId` to save several showings of one event in one swipe; taste scores count it once. |
@@ -125,6 +151,10 @@ curl -X POST http://localhost:4000/api/attendance \
 | `user_interactions` | Swipes (`like`, `dislike`) and `attended`, unique per session/event/action. |
 | `user_event_attendance` | Attendance status (`attended` / `missed`) per session and event. |
 | `sync_areas` | Last sync time per area, for the 30-minute cache. |
+| `users` | Accounts: `usr_...` id, display name, verified email, phone. |
+| `auth_identities` | Google, Apple, email, or phone subject attached to a user. |
+| `auth_sessions` | Hashed bearer tokens and expiry. |
+| `auth_challenges` | Hashed email or SMS codes, optional magic-link hash, expiry, and attempts. |
 
 New columns and tables are added automatically on startup (`initDb` in `db.js`).
 
@@ -183,6 +213,36 @@ The Vercel project is only the static frontend. The API runs on a Node host (Ren
 | `PORT` | Server | Set automatically by most hosts (defaults to `4000`). |
 | `TODAY_DB_PATH` | Server | Optional absolute path to the SQLite file. |
 | `VITE_API_BASE` | Frontend build | API base URL ending in `/api`. Defaults to `/api` (Vite dev proxy). |
+| `AUTH_SECRET` | Server | HMAC key for session tokens and one-time codes. Required for every sign-in method. |
+| `PUBLIC_APP_URL` | Server | Website origin for email links, no trailing slash. Locally `http://localhost:5173`. |
+| `GOOGLE_CLIENT_ID` | Server | Web OAuth client id. Audience for Google ID tokens. Comma-separated if you have more than one. |
+| `GOOGLE_IOS_CLIENT_ID` | Server | iOS OAuth client id. Also accepted as a token audience. |
+| `APPLE_SERVICES_ID` | Server | Sign in with Apple Services ID for the website. |
+| `APPLE_BUNDLE_ID` | Server | iOS bundle id accepted as an Apple token audience, in addition to `com.apotb.today` and `com.wdul.today`. |
+| `RESEND_API_KEY` | Server | Sends sign-in email. |
+| `EMAIL_FROM` | Server | From address Resend is allowed to send as. |
+| `TWILIO_ACCOUNT_SID` | Server | Twilio account. |
+| `TWILIO_AUTH_TOKEN` | Server | Twilio auth token. |
+| `TWILIO_FROM` | Server | Twilio phone number the text is sent from. |
+| `VITE_GOOGLE_CLIENT_ID` | Frontend build | Same web client id. Public. Required for the Google button. |
+| `VITE_GOOGLE_IOS_CLIENT_ID` | Frontend build | Same iOS client id. Public. Required for the Google button in the iOS app. |
+| `VITE_APPLE_SERVICES_ID` | Frontend build | Same Apple Services ID. Public. Required for the Apple button on the website. |
+
+Put both server and `VITE_` values in `.env.local`. The API loads that file, and Vite exposes only the `VITE_` names to the website.
+
+Until a method's env vars are set, its button is hidden. `GET /api/auth/providers` shows which ones the API will accept.
+
+### Google, Apple, Resend, and Twilio
+
+These accounts are created outside the repo.
+
+**Google** ([Cloud Console](https://console.cloud.google.com/apis/credentials)): an OAuth web client for the website origin (and `http://localhost:5173`), plus an iOS client whose bundle id matches the app (`com.apotb.today` in `capacitor.config.ts`; the Xcode target is currently `com.wdul.today`). Set `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID` to the web client, and `GOOGLE_IOS_CLIENT_ID` / `VITE_GOOGLE_IOS_CLIENT_ID` to the iOS client. In `ios/App/App/Info.plist`, replace `REPLACE_WITH_IOS_CLIENT_ID` with the iOS client id and `REPLACE_WITH_REVERSED_IOS_CLIENT_ID` with the reversed client id (`com.googleusercontent.apps.` followed by the id's prefix).
+
+**Apple** (Apple Developer): turn on Sign in with Apple for the app id, and create a Services ID for the website. Register the domain and the return URL `https://<your-site>/auth/apple` (and `http://localhost:5173/auth/apple` for local popup sign-in). Set `APPLE_SERVICES_ID` and `VITE_APPLE_SERVICES_ID` to that Services ID. The iOS app uses the system sheet; its identity token audience is the app's bundle id. `ios/App/App/App.entitlements` already requests the Sign in with Apple capability.
+
+**Resend**: an API key and a verified from-address. Set `RESEND_API_KEY`, `EMAIL_FROM`, and `PUBLIC_APP_URL`.
+
+**Twilio**: an account SID, auth token, and a from-number. Texts are rate-limited (3 per number per hour, 5 per IP per hour, 30 per hour overall) because each message costs money. Email sends are limited too. Codes expire in 10 minutes, links in 15, and a code allows 5 attempts.
 
 ## Event sources
 

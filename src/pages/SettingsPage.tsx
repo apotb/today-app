@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
+import { SignInSheet } from '../components/SignInSheet'
+import { api, type AuthUser } from '../api/client'
 import {
   getStoredLocation,
   requestBrowserLocation,
   saveStoredLocation,
 } from '../lib/location'
-import { api } from '../api/client'
 import { dispatchFeedRefresh } from '../lib/feedEvents'
-import { getSessionId, resetEverythingLocal, resetLocalAccount } from '../lib/session'
+import { getAuthToken, getSessionId, resetEverythingLocal, resetLocalAccount } from '../lib/session'
 import { enableReminders, getReminderPermission, onRemindersChanged } from '../lib/notifications'
 import {
   MAX_RADIUS,
@@ -31,6 +32,28 @@ export function SettingsPage() {
 
   const [showAge18, setShowAge18] = useState(existingDiscovery.showAge18)
   const [showAge21, setShowAge21] = useState(existingDiscovery.showAge21)
+  const [account, setAccount] = useState<AuthUser | null>(null)
+  const [accountReady, setAccountReady] = useState(() => !getAuthToken())
+  const [signInOpen, setSignInOpen] = useState(false)
+
+  useEffect(() => {
+    if (!getAuthToken()) return
+    let cancelled = false
+    const load = async () => {
+      try {
+        const me = await api.authMe()
+        if (!cancelled) setAccount(me.user)
+      } catch {
+        if (!cancelled) setAccount(null)
+      } finally {
+        if (!cancelled) setAccountReady(true)
+      }
+    }
+    void load()
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const saveRadius = () => {
     saveDiscoverySettings({ ...getStoredDiscoverySettings(), radius, unit })
@@ -151,7 +174,9 @@ export function SettingsPage() {
           titleId: 'reset-account-title',
           descId: 'reset-account-desc',
           title: 'Reset your account?',
-          description: 'This clears your interests, swipes, and saved events.',
+          description: getAuthToken()
+            ? 'This clears your interests, swipes, and saved events. You’ll stay signed in.'
+            : 'This clears your interests, swipes, and saved events.',
           confirm: 'Reset account',
           pending: 'Resetting…',
           run: resetAccount,
@@ -166,6 +191,24 @@ export function SettingsPage() {
         </p>
       ) : null}
       <div className="settings-stack">
+        <section className="panel settings-panel">
+          <h2>Account</h2>
+          {account ? (
+            <p>Signed in as {account.displayName || account.email || account.phone || 'your account'}.</p>
+          ) : (
+            <p>Sign in to keep your likes and saved events when you switch devices.</p>
+          )}
+          <div className="settings-action-row">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!accountReady}
+              onClick={() => setSignInOpen(true)}
+            >
+              {account ? 'Manage sign-in' : 'Sign in'}
+            </button>
+          </div>
+        </section>
         <section className="panel settings-panel">
           <h2>Discovery radius</h2>
           <div className="radius-slider">
@@ -351,6 +394,7 @@ export function SettingsPage() {
             document.body,
           )
         : null}
+      <SignInSheet open={signInOpen} onClose={() => setSignInOpen(false)} />
     </div>
   )
 }

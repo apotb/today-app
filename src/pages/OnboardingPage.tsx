@@ -2,6 +2,8 @@ import { useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import { PreferenceQuiz } from '../components/PreferenceQuiz'
+import { WelcomeSignIn } from '../components/WelcomeSignIn'
+import { hasSeenWelcomeSignIn, markWelcomeSignInSeen } from '../lib/onboardingStorage'
 import { getSessionId } from '../lib/session'
 import type { EventCategory } from '../types/models'
 import { getStoredDiscoverySettings } from '../lib/discoverySettings'
@@ -21,9 +23,10 @@ export function OnboardingPage({ onComplete }: Props) {
   const [location, setLocation] = useState<StoredLocation | null>(getStoredLocation())
   const [locationError, setLocationError] = useState('')
   const [checkingPermission, setCheckingPermission] = useState(() => getStoredLocation() == null)
+  const [welcomeSeen, setWelcomeSeen] = useState(hasSeenWelcomeSignIn)
 
   useEffect(() => {
-    if (location) return
+    if (!welcomeSeen || location) return
     let cancelled = false
     const skipIfGranted = async () => {
       try {
@@ -44,7 +47,16 @@ export function OnboardingPage({ onComplete }: Props) {
     return () => {
       cancelled = true
     }
-  }, [location])
+  }, [welcomeSeen, location])
+
+  const skipWelcome = () => {
+    markWelcomeSignInSeen()
+    setWelcomeSeen(true)
+  }
+
+  if (!welcomeSeen) {
+    return <WelcomeSignIn onSkip={skipWelcome} />
+  }
 
   const savePreferences = async (categories: EventCategory[]) => {
     const sessionId = getSessionId()
