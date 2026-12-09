@@ -223,6 +223,15 @@ export const initDb = async () => {
     )
   `)
 
+  // Sessions that finished onboarding. Choosing "no preference" saves no categories,
+  // so this is how the app knows not to ask again.
+  await run(`
+    CREATE TABLE IF NOT EXISTS user_onboarding (
+      session_id TEXT PRIMARY KEY,
+      completed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `)
+
   await run(`
     CREATE TABLE IF NOT EXISTS user_interactions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

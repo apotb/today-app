@@ -16,8 +16,14 @@ import {
   passesAgeFilter,
 } from '../lib/discoverySettings'
 import { TUTORIAL_SWIPE_KEY } from '../lib/onboardingStorage'
-import { VibeChips } from '../components/VibeChips'
+import { HomeFilters } from '../components/HomeFilters'
 import { filterByVibes, getStoredVibes, saveStoredVibes, type VibeId } from '../lib/vibes'
+import {
+  filterByInterests,
+  getStoredInterestFilter,
+  saveStoredInterestFilter,
+  type InterestId,
+} from '../lib/interests'
 
 const seriesDedupeKey = (event: EventItem) => {
   const seriesKey = event.series_key?.trim()
@@ -62,6 +68,7 @@ export function HomePage({ active }: { active: boolean }) {
   const [cardConcealed, setCardConcealed] = useState(false)
   const deckRef = useRef<HTMLDivElement>(null)
   const [vibes, setVibes] = useState<VibeId[]>(getStoredVibes)
+  const [filter, setFilter] = useState<InterestId[]>(getStoredInterestFilter)
   const [showAge18, setShowAge18] = useState(() => getStoredDiscoverySettings().showAge18)
   const [showAge21, setShowAge21] = useState(() => getStoredDiscoverySettings().showAge21)
   // "Tonight" is judged against the time the feed was loaded.
@@ -151,10 +158,10 @@ export function HomePage({ active }: { active: boolean }) {
 
   const toDeck = useCallback(
     (list: EventItem[]) =>
-      filterByVibes(list, vibes, loadedAtMs).filter((event) =>
+      filterByInterests(filterByVibes(list, vibes, loadedAtMs), filter).filter((event) =>
         passesAgeFilter(event.age_min, { showAge18, showAge21 }),
       ),
-    [vibes, loadedAtMs, showAge18, showAge21],
+    [vibes, filter, loadedAtMs, showAge18, showAge21],
   )
   const visibleEvents = useMemo(() => groupShowings(toDeck(events)), [events, toDeck])
   const current = visibleEvents[0]
@@ -164,6 +171,13 @@ export function HomePage({ active }: { active: boolean }) {
     setVibes(next)
     saveStoredVibes(next)
   }
+
+  const changeFilter = (next: InterestId[]) => {
+    setFilter(next)
+    saveStoredInterestFilter(next)
+  }
+
+  const narrowed = vibes.length > 0 || filter.length > 0
 
   const rerankRemaining = async (pinFront: EventItem[] | null) => {
     const gen = ++rankGen.current
@@ -306,7 +320,13 @@ export function HomePage({ active }: { active: boolean }) {
     <div className="page home-swipe-page">
       <h1>What&apos;s happening today?</h1>
       {events.length > 0 ? (
-        <VibeChips selected={vibes} onChange={changeVibes} locked={lockNavForTutorial} />
+        <HomeFilters
+          vibes={vibes}
+          onVibesChange={changeVibes}
+          filter={filter}
+          onFilterChange={changeFilter}
+          locked={lockNavForTutorial}
+        />
       ) : null}
       {current || lastSwipe ? (
         <p className="home-swipe-hint">
@@ -343,18 +363,26 @@ export function HomePage({ active }: { active: boolean }) {
             detailsOpen={detail !== null}
             playIntro={!tutorialDismissed}
             onIntroComplete={completeTutorial}
+            teaseIdle={active && !detail && !picking}
           />
         </div>
       ) : null}
-      {!current && events.length > 0 && vibes.length > 0 ? (
+      {!current && events.length > 0 && narrowed ? (
         <section className="panel home-empty-panel">
-          <p>Nothing left that matches these vibes. Try a different mix.</p>
-          <button type="button" className="btn btn-primary" onClick={() => changeVibes([])}>
-            Clear filters
+          <p>Nothing left that matches these vibes and filters. Try a different mix.</p>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              changeVibes([])
+              changeFilter([])
+            }}
+          >
+            Clear all
           </button>
         </section>
       ) : null}
-      {!current && events.length > 0 && vibes.length === 0 ? (
+      {!current && events.length > 0 && !narrowed ? (
         <section className="panel home-empty-panel">
           <p>Everything left is age-restricted. You can turn 18+ and 21+ events back on in Settings.</p>
         </section>

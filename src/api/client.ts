@@ -64,7 +64,8 @@ const swipeTarget = (eventIds: string | string[]) =>
 
 export const api = {
   getPreferences: (sessionId: string) =>
-    request<{ preferences: EventCategory[] }>(`/preferences/${sessionId}`),
+    // `onboarded` is missing from older servers: fall back to having categories.
+    request<{ preferences: EventCategory[]; onboarded?: boolean }>(`/preferences/${sessionId}`),
 
   savePreferences: (sessionId: string, categories: EventCategory[]) =>
     request<{ success: boolean }>('/preferences', {
