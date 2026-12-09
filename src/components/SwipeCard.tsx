@@ -350,15 +350,18 @@ export function SwipeCard({
 
   return (
     <>
-      {/* The stamp stays in the middle of the deck while the card slides under it. */}
-      <div className="swipe-stamps" aria-hidden="true">
-        <motion.div className="swipe-badge like" style={{ opacity: likeOpacity, scale: likeScale, rotate: -12 }}>
-          Let&apos;s go
-        </motion.div>
-        <motion.div className="swipe-badge nope" style={{ opacity: nopeOpacity, scale: nopeScale, rotate: 12 }}>
-          Not today
-        </motion.div>
-      </div>
+      {/* The stamp stays in the middle of the deck while the card slides under it.
+          Hidden during the intro so it doesn't cover the tutorial caption. */}
+      {introActive ? null : (
+        <div className="swipe-stamps" aria-hidden="true">
+          <motion.div className="swipe-badge like" style={{ opacity: likeOpacity, scale: likeScale, rotate: -12 }}>
+            Let&apos;s go
+          </motion.div>
+          <motion.div className="swipe-badge nope" style={{ opacity: nopeOpacity, scale: nopeScale, rotate: 12 }}>
+            Not today
+          </motion.div>
+        </div>
+      )}
       <motion.article
         ref={articleRef}
         className={cardClass}
