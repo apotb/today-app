@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { motion, useAnimation, useMotionValue, useTransform, type PanInfo } from 'framer-motion'
+import {
+  animate,
+  motion,
+  useAnimation,
+  useMotionValue,
+  useMotionValueEvent,
+  useTransform,
+  type AnimationPlaybackControlsWithThen,
+  type PanInfo,
+} from 'framer-motion'
 import type { EventItem } from '../types/models'
 import { formatCardWhen, formatVenueAndPrice } from '../lib/format'
 import type { ExpandOrigin } from './EventExpandPage'
@@ -31,6 +40,10 @@ type Props = {
 
 const SWIPE_THRESHOLD = 120
 const SWIPE_UP_THRESHOLD = 72
+/** LET'S GO / NOT TODAY dissolve on release, instead of vanishing with the card. */
+const STAMP_FADE_S = 0.18
+/** Arrow buttons put the stamp up with no drag, so it stays readable before that fade. */
+const STAMP_BUTTON_HOLD_S = 0.4
 
 function ChevronUp() {
   return (
@@ -87,11 +100,18 @@ export function SwipeCard({
   const y = useMotionValue(0)
   const controls = useAnimation()
   const rotate = useTransform(x, [-220, 0, 220], [-10, 0, 10])
-  const likeOpacity = useTransform(x, [20, SWIPE_THRESHOLD], [0, 1])
-  const nopeOpacity = useTransform(x, [-20, -SWIPE_THRESHOLD], [0, 1])
-  // The stamp grows in as the card is dragged, and a little past the threshold.
-  const likeScale = useTransform(x, [20, SWIPE_THRESHOLD, 240], [0.55, 1, 1.08])
-  const nopeScale = useTransform(x, [-20, -SWIPE_THRESHOLD, -240], [0.55, 1, 1.08])
+  // Drag distance drives these. The badges copy them while a finger is down, then
+  // fade on their own so a snap-back or the next card doesn't pop them off.
+  const liveLikeOpacity = useTransform(x, [20, SWIPE_THRESHOLD], [0, 1])
+  const liveNopeOpacity = useTransform(x, [-20, -SWIPE_THRESHOLD], [0, 1])
+  const liveLikeScale = useTransform(x, [20, SWIPE_THRESHOLD, 240], [0.55, 1, 1.08])
+  const liveNopeScale = useTransform(x, [-20, -SWIPE_THRESHOLD, -240], [0.55, 1, 1.08])
+  const likeOpacity = useMotionValue(0)
+  const nopeOpacity = useMotionValue(0)
+  const likeScale = useMotionValue(0.55)
+  const nopeScale = useMotionValue(0.55)
+  const stampsFollowDrag = useRef(true)
+  const stampFades = useRef<AnimationPlaybackControlsWithThen[]>([])
   // The card lifts off the deck as it is dragged. At rest this matches the
   // .swipe-card shadow in index.css.
   const boxShadow = useTransform([x, y], ([dx, dy]: number[]) => {
@@ -102,6 +122,19 @@ export function SwipeCard({
       `0 ${18 + 22 * t}px ${36 + 28 * t}px -12px rgba(23, 21, 15, ${(0.2 + 0.1 * t).toFixed(3)})`,
     ].join(', ')
   })
+  useMotionValueEvent(liveLikeOpacity, 'change', (value) => {
+    if (stampsFollowDrag.current) likeOpacity.set(value)
+  })
+  useMotionValueEvent(liveNopeOpacity, 'change', (value) => {
+    if (stampsFollowDrag.current) nopeOpacity.set(value)
+  })
+  useMotionValueEvent(liveLikeScale, 'change', (value) => {
+    if (stampsFollowDrag.current) likeScale.set(value)
+  })
+  useMotionValueEvent(liveNopeScale, 'change', (value) => {
+    if (stampsFollowDrag.current) nopeScale.set(value)
+  })
+
   const [animating, setAnimating] = useState(false)
   const [imageReady, setImageReady] = useState(false)
   const [introActive, setIntroActive] = useState(playIntro)
@@ -216,10 +249,61 @@ export function SwipeCard({
     }
   }, [canTease, controls, x, y])
 
+  const followStamps = useCallback(() => {
+    for (const fade of stampFades.current) fade.stop()
+    stampFades.current = []
+    stampsFollowDrag.current = true
+    likeOpacity.set(liveLikeOpacity.get())
+    nopeOpacity.set(liveNopeOpacity.get())
+    likeScale.set(liveLikeScale.get())
+    nopeScale.set(liveNopeScale.get())
+  }, [
+    likeOpacity,
+    nopeOpacity,
+    likeScale,
+    nopeScale,
+    liveLikeOpacity,
+    liveNopeOpacity,
+    liveLikeScale,
+    liveNopeScale,
+  ])
+
+  const fadeStamps = useCallback(() => {
+    stampsFollowDrag.current = false
+    for (const fade of stampFades.current) fade.stop()
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const transition = { duration: reduce ? 0.01 : STAMP_FADE_S, ease: 'easeOut' as const }
+    stampFades.current = [animate(likeOpacity, 0, transition), animate(nopeOpacity, 0, transition)]
+  }, [likeOpacity, nopeOpacity])
+
+  useEffect(() => {
+    const fades = stampFades
+    return () => {
+      for (const fade of fades.current) fade.stop()
+    }
+  }, [])
+
   const triggerSwipe = useCallback(
     async (direction: 'left' | 'right') => {
       if (animating || !imageReady || introActive) return
       setAnimating(true)
+      // A drag leaves the stamp on screen, so it can fade immediately. The arrow
+      // buttons do not, so hold that side's stamp up briefly, then fade it the same way.
+      const fromButton = likeOpacity.get() < 0.5 && nopeOpacity.get() < 0.5
+      if (fromButton) {
+        for (const fade of stampFades.current) fade.stop()
+        stampFades.current = []
+        stampsFollowDrag.current = false
+        if (direction === 'right') {
+          likeOpacity.set(1)
+          likeScale.set(1)
+        } else {
+          nopeOpacity.set(1)
+          nopeScale.set(1)
+        }
+      } else {
+        fadeStamps()
+      }
       const targetX = direction === 'right' ? 420 : -420
       const targetRotate = direction === 'right' ? 14 : -14
       // Only the first like: a wide cone from most of the card's right edge (where it sits
@@ -236,13 +320,21 @@ export function SwipeCard({
       const asksForShowings = (event.showings?.length ?? 0) > 1
       if (celebrate && !asksForShowings) celebrate()
       try {
-        await controls.start({
+        const flight = controls.start({
           x: targetX,
           y: 0,
           rotate: targetRotate,
           opacity: 0,
           transition: { duration: 0.22, ease: 'easeOut' },
         })
+        if (fromButton && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          await wait(STAMP_BUTTON_HOLD_S * 1000)
+          fadeStamps()
+          await wait(STAMP_FADE_S * 1000)
+        } else if (fromButton) {
+          fadeStamps()
+        }
+        await flight
         await onSwipe(direction)
         if (celebrate && asksForShowings) celebrate()
         // Do not reset motion state here: parent replaces this card by key — resetting snaps the
@@ -261,7 +353,21 @@ export function SwipeCard({
         setAnimating(false)
       }
     },
-    [animating, imageReady, introActive, onSwipe, controls, x, y, event.showings],
+    [
+      animating,
+      imageReady,
+      introActive,
+      onSwipe,
+      controls,
+      x,
+      y,
+      event.showings,
+      fadeStamps,
+      likeOpacity,
+      nopeOpacity,
+      likeScale,
+      nopeScale,
+    ],
   )
 
   const openDetails = useCallback(() => {
@@ -296,6 +402,8 @@ export function SwipeCard({
     dragAxis.current = null
     const ox = axis === 'y' ? 0 : info.offset.x
     const oy = axis === 'x' ? 0 : info.offset.y
+    // Detach before the card springs home. A committed swipe fades again in triggerSwipe.
+    fadeStamps()
     if (oy < -SWIPE_UP_THRESHOLD && Math.abs(oy) >= Math.abs(ox)) {
       openDetails()
       return
@@ -370,6 +478,7 @@ export function SwipeCard({
         dragDirectionLock
         onDragStart={() => {
           dragAxis.current = null
+          followStamps()
         }}
         onDirectionLock={(axis) => {
           dragAxis.current = axis
@@ -384,8 +493,8 @@ export function SwipeCard({
         exit={{ opacity: 0, x: 200 }}
         transition={{ type: 'spring', stiffness: 250, damping: 22 }}
       >
-        <motion.div className="swipe-wash like" style={{ opacity: likeOpacity }} />
-        <motion.div className="swipe-wash nope" style={{ opacity: nopeOpacity }} />
+        <motion.div className="swipe-wash like" style={{ opacity: liveLikeOpacity }} />
+        <motion.div className="swipe-wash nope" style={{ opacity: liveNopeOpacity }} />
         <div className="card-image-wrap">
           {!imageReady ? (
             <div className="card-image-skeleton shimmer" aria-busy="true" aria-label="Loading image" />
