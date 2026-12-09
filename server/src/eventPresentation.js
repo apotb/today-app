@@ -63,7 +63,8 @@ export function professionalizeDescription(raw = '', maxLen = 520) {
     .replace(/\s+/g, ' ')
     .trim()
 
-  if (!s) return 'Details for this event are available from the ticket or venue link.'
+  // No description is better than filler; the app hides the line when it's empty.
+  if (!s) return ''
 
   s = s.charAt(0).toUpperCase() + s.slice(1)
   if (!/[.!?]$/.test(s)) s += '.'

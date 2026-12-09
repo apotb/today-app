@@ -8,7 +8,7 @@ import {
   type AnimationPlaybackControlsWithThen,
 } from 'framer-motion'
 import type { EventItem } from '../types/models'
-import { formatDateTime12h, formatPrice } from '../lib/format'
+import { formatCardWhen, formatEventWhen, formatPrice, formatVenueAndPrice } from '../lib/format'
 import { useIsDesktop } from '../lib/useIsDesktop'
 import { appleCalendarUrl, googleCalendarUrl } from '../lib/calendarLinks'
 import { directionsUrl, eventPageLabel, eventPageUrl, shareEvent } from '../lib/eventActions'
@@ -567,26 +567,35 @@ export function EventExpandPage({
           className={onSwipe ? 'event-expand-body has-actions' : 'event-expand-body'}
           style={{ opacity: bodyOpacity }}
         >
-          <EventBadges event={event} />
+          <p className="card-when">{formatCardWhen(event)}</p>
           <h2 id="event-expand-title" className="event-expand-title">
             {event.title}
           </h2>
-          <p>{formatDateTime12h(event.starts_at)}</p>
-          <p>{event.location}</p>
-          <p>{formatPrice(event.cost)}</p>
-          <div className="event-expand-desc">
-            <motion.p className="description" style={{ opacity: chromeOpacity }}>
-              {event.description}
-            </motion.p>
-            <motion.p
-              className="description description-preview"
-              style={{ opacity: deckNavOpacity }}
-              aria-hidden
-            >
-              {event.description}
-            </motion.p>
-          </div>
+          <p className="card-where">{formatVenueAndPrice(event.location, event.cost)}</p>
+          {event.showings && event.showings.length > 1 ? (
+            <ul className="event-expand-showings" aria-label="Showings">
+              {event.showings.map((showing) => (
+                <li key={showing.id}>{formatEventWhen(showing.starts_at)}</li>
+              ))}
+            </ul>
+          ) : null}
+          <EventBadges event={event} />
+          {event.description ? (
+            <div className="event-expand-desc">
+              <motion.p className="description" style={{ opacity: chromeOpacity }}>
+                {event.description}
+              </motion.p>
+              <motion.p
+                className="description description-preview"
+                style={{ opacity: deckNavOpacity }}
+                aria-hidden
+              >
+                {event.description}
+              </motion.p>
+            </div>
+          ) : null}
           <motion.div className="event-expand-extra" style={{ opacity: chromeOpacity }}>
+          {event.cost == null ? <p className="status">{formatPrice(event.cost)}</p> : null}
           {showAddress ? (
             <p>
               <strong>Address:</strong> {address}

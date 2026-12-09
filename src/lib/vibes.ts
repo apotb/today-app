@@ -15,7 +15,6 @@ export type VibeId = 'group' | 'nightlife' | 'active' | 'chill' | 'free' | 'toni
 type CategoryVibe = {
   id: VibeId
   label: string
-  icon: string
   kind: 'category'
   categories: EventCategory[]
 }
@@ -23,7 +22,6 @@ type CategoryVibe = {
 type ConstraintVibe = {
   id: VibeId
   label: string
-  icon: string
   kind: 'constraint'
   matches: (event: EventItem, nowMs: number) => boolean
 }
@@ -45,7 +43,6 @@ export const VIBES: Vibe[] = [
   {
     id: 'group',
     label: 'Group hangout',
-    icon: '👥',
     kind: 'category',
     categories: [
       'festivals-fairs',
@@ -61,21 +58,18 @@ export const VIBES: Vibe[] = [
   {
     id: 'nightlife',
     label: 'Nightlife',
-    icon: '🌙',
     kind: 'category',
     categories: ['music-nightlife', 'comedy-improv', 'dating-singles'],
   },
   {
     id: 'active',
     label: 'Active',
-    icon: '🏃',
     kind: 'category',
     categories: ['sports-fitness', 'outdoor-nature', 'wellness-self-care'],
   },
   {
     id: 'chill',
     label: 'Chill',
-    icon: '😌',
     kind: 'category',
     categories: [
       'arts-culture',
@@ -89,7 +83,6 @@ export const VIBES: Vibe[] = [
   {
     id: 'free',
     label: 'Free',
-    icon: '💸',
     kind: 'constraint',
     // Only an explicit 0 is free; null means the price wasn't listed.
     matches: (event) => event.cost === 0,
@@ -97,7 +90,6 @@ export const VIBES: Vibe[] = [
   {
     id: 'tonight',
     label: 'Tonight',
-    icon: '⏰',
     kind: 'constraint',
     matches: (event, nowMs) => new Date(event.starts_at).getTime() < tonightCutoffMs(nowMs),
   },

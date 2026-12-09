@@ -223,6 +223,15 @@ export const initDb = async () => {
     )
   `)
 
+  // Sessions that finished onboarding. Choosing "no preference" saves no categories,
+  // so this is how the app knows not to ask again.
+  await run(`
+    CREATE TABLE IF NOT EXISTS user_onboarding (
+      session_id TEXT PRIMARY KEY,
+      completed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `)
+
   await run(`
     CREATE TABLE IF NOT EXISTS user_interactions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -287,6 +296,11 @@ export const initDb = async () => {
   await run(`DELETE FROM events WHERE id IN (${googlePlacesEventFilter})`)
 
   await refreshSampleEvents()
+
+  // Events without a description used to get this filler. The app now leaves the line out.
+  await run(`UPDATE events SET description = '' WHERE description = ?`, [
+    'Details for this event are available from the ticket or venue link.',
+  ])
 
   // Ticketmaster's yes/no flag is not stored, so this only recovers 18+ and 21+
   // wording already saved on the event. The flag is applied on the next sync.
