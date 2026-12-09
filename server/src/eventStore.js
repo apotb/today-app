@@ -5,16 +5,18 @@ import { run } from './db.js'
  * events table. New ids are inserted; an id already stored is updated in place, so the
  * same event synced again keeps its swipes and attendance.
  *
- * Every event source goes through here: today the Ticketmaster sync, and later the
- * collector (see "Collector integration" in README.md).
+ * Every event source goes through here: the Ticketmaster sync and the collector's
+ * deliveries (collectorIngest.js). `timeKnown: false` (the collector's events that only
+ * have a date) is stored as time_known = 0; `collectorArea` is the collector's area id.
  */
 export const saveEvents = async (events) => {
   for (const event of events) {
     await run(
       `INSERT INTO events (
         id, title, description, starts_at, ends_at, cost, image_url, category, location, address,
-        latitude, longitude, tags, source_url, series_key, age_min, provider
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        latitude, longitude, tags, source_url, series_key, age_min, provider, time_known,
+        collector_area
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         title = excluded.title,
         description = excluded.description,
@@ -31,7 +33,9 @@ export const saveEvents = async (events) => {
         source_url = excluded.source_url,
         series_key = excluded.series_key,
         age_min = excluded.age_min,
-        provider = excluded.provider`,
+        provider = excluded.provider,
+        time_known = excluded.time_known,
+        collector_area = excluded.collector_area`,
       [
         event.id,
         event.title,
@@ -50,6 +54,8 @@ export const saveEvents = async (events) => {
         event.seriesKey ?? null,
         event.ageMin ?? null,
         event.provider ?? 'ticketmaster',
+        event.timeKnown === false ? 0 : 1,
+        event.collectorArea ?? null,
       ],
     )
   }

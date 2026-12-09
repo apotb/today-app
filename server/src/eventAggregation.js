@@ -25,7 +25,7 @@ export const normalizeTitleForDedup = (raw = '') => {
   return s
 }
 
-const venueKeyFromString = (venue = '', address = '') => {
+export const venueKeyFromString = (venue = '', address = '') => {
   const combined = `${venue} ${address}`.toLowerCase().trim()
   const cleaned = combined.replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()
   if (!cleaned) return 'unknown-venue'
@@ -100,7 +100,7 @@ function mergePair(a, b) {
   }
 }
 
-const categoryPlaceholderImage = (category, salt) =>
+export const categoryPlaceholderImage = (category, salt) =>
   `https://picsum.photos/seed/today-${encodeURIComponent(category)}-${salt.slice(0, 14)}/1200/675`
 
 export function aggregateAndDedupeEvents(rawEvents) {

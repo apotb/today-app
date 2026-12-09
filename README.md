@@ -46,6 +46,8 @@ today-app/
     db.js                SQLite setup, schema, sample events
     eventsProvider.js    Ticketmaster fetch + normalization
     eventAggregation.js  Merge/dedupe across sources, stable ids, image fallbacks
+    eventStore.js        Saves events to the shared events table (every source)
+    collectorIngest.js   Takes in events pushed by the collector
     categoryTags.js      Category ids and their default tags
     taste.js             Genre, time, and price signals learned from swipes
     geo.js               Distance helpers
@@ -83,6 +85,7 @@ Base URL locally: `http://localhost:4000/api`
 | `GET /events/:eventId/calendar.ics` | One event as an Apple Calendar file. |
 | `GET /my-events?sessionId=...` | Saved events for roughly the next 4 days, with `attendance_status`. |
 | `GET /my-events/past?sessionId=...` | Saved events that ended in the last 14 days, newest first, with `attendance_status`. Sample events are left out. |
+| `POST /collector/events` | Events pushed by the collector, with `Authorization: Bearer <COLLECTOR_TOKEN>`. See "Collector events" below. |
 
 ### Examples
 
@@ -115,7 +118,8 @@ curl -X POST http://localhost:4000/api/attendance \
 
 | Table | Holds |
 |---|---|
-| `events` | All synced events, shared by every user: id, title, description, `starts_at`, `ends_at`, `cost` (null = price not listed), `image_url`, category, location, address, latitude, longitude, tags (JSON, including `genre:`, `subgenre:`, `time:`, and `price:` signals), `source_url`, `series_key`, `age_min` (18, 21, or empty when the event is not age-restricted). |
+| `events` | All synced events, shared by every user: id, title, description, `starts_at`, `ends_at`, `cost` (null = price not listed), `image_url`, category, location, address, latitude, longitude, tags (JSON, including `genre:`, `subgenre:`, `time:`, and `price:` signals), `source_url`, `series_key`, `age_min` (18, 21, or empty when the event is not age-restricted), `provider` (`ticketmaster` or `collector`), `time_known` (0 when the source gave only a date; those stay out of the feed for now), `collector_area` (the collector's area id, like `columbus-oh`). |
+| `collector_syncs` | The last collector delivery accepted per collector area. |
 | `user_preferences` | Categories picked at onboarding, with a weight per session. |
 | `user_questionnaire_answers` | Leftover from the removed onboarding quiz. No longer written or read. |
 | `user_tag_scores` | Per-session scores for genre, time-of-day, and price signals, updated by swipes and attendance. |
@@ -179,47 +183,41 @@ The Vercel project is only the static frontend. The API runs on a Node host (Ren
 | `TICKETMASTER_API_KEY` | Server | Real event data. Optional; without it, sample events are shown. |
 | `PORT` | Server | Set automatically by most hosts (defaults to `4000`). |
 | `TODAY_DB_PATH` | Server | Optional absolute path to the SQLite file. |
+| `COLLECTOR_TOKEN` | Server | Secret key the collector sends with its events. Optional; without it, `POST /api/collector/events` is off. |
 | `VITE_API_BASE` | Frontend build | API base URL ending in `/api`. Defaults to `/api` (Vite dev proxy). |
 
 ## Event sources
 
-Ticketmaster is currently the only source. New sources go in `fetchExternalEvents` in `server/src/eventsProvider.js`; results from multiple sources are merged and deduplicated automatically. The collector (below) is the planned second source.
-
+- **Ticketmaster**, fetched when an area syncs. New fetched sources go in `fetchExternalEvents` in `server/src/eventsProvider.js`; results from multiple fetched sources are merged and deduplicated automatically.
+- **The collector**, pushed (see "Collector events" below).
 - **Eventbrite** was removed: its public event search API was shut down in 2019–2020, and the current API only lists events owned by your own organization.
 - **Google Places** was removed: it returned venues (not events) with made-up start times, and its photo URLs exposed the API key.
 
-## Collector integration (planned)
+## Collector events
 
-The collector is a separate program that finds events on venue and local websites. It is not connected yet. This section is the plan, so the app side is ready when it is.
+The collector (repo `we-dont-use-linux/today-collector`) is a separate program that finds events on venue and city-calendar websites. It runs on its own machine and **pushes** events to `POST /api/collector/events`; the API never calls into the collector's network, so that machine stays private. The full format is in the collector's `CONTRACT.md` ("Sending events to Today"), which is the source of truth.
 
-### How events get in
+**Turning it on:** set `COLLECTOR_TOKEN` (any long random value) here, and the same value as `COLLECTOR_SEND_TOKEN` on the collector. Without it the route answers 503. A wrong or missing key gets 401.
 
-The collector runs on its own machine and **pushes** events to the API. The API never calls into the collector's network, so that machine stays private. The planned route is `POST /api/collector/events`, accepted only with a shared secret (`COLLECTOR_TOKEN` on the server, sent as `Authorization: Bearer <token>`).
+**Only what changed.** After each run the collector sends new and changed events, plus the ids of events that are gone (cancelled, moved, or dropped by one of its safety checks). Each delivery is numbered per collector area (`area.id`, like `columbus-oh`):
 
-On the server, pushed events follow the same path as Ticketmaster's:
+- `"changes"` is accepted only when its `sync.previousId` is the last number this server accepted for the area (`collector_syncs`). Otherwise (the database was reset, or a delivery went missing) the answer is 409, and the collector sends `"full"` instead.
+- `"full"` saves every event and deletes the collector's other events for that area.
+- Nothing anyone swiped on or marked attendance for is ever deleted, the same rule as for Ticketmaster's. Ended collector events are pruned on each delivery.
 
-1. Validate each event (zod).
-2. `aggregateAndDedupeEvents` (`eventAggregation.js`) merges duplicates and assigns stable `evt_` ids.
-3. `saveEvents` (`eventStore.js`) upserts them into the shared `events` table with `provider = 'collector'`.
+**How they're stored** (`collectorIngest.js`, then `saveEvents`):
 
-### Event shape the collector sends
+- The id is `evt_` + the collector's id (`evt_col_1a2b...`): the feed only shows `evt_` events, and these never collide with Ticketmaster's ids, so a collector event can't overwrite a Ticketmaster row.
+- `provider = 'collector'`, `collector_area` = the area id.
+- The title is kept exactly as the collector sends it (its accuracy checks depend on the words).
+- Tags: the category's tags, `time:` from the start time in the area's time zone, and `price:`.
+- No picture: a category placeholder, as for Ticketmaster.
+- Events without a time (`timeKnown: false`) are stored with `time_known = 0` and left out of `/api/events/discover` (and don't count as "real events" for the sample-events fallback) until the feed can show "Time not listed". Removing that filter is the switch.
+- Events without coordinates are stored, but never reach the feed (as before).
 
-| Field | Notes |
-|---|---|
-| `title`, `description` | Plain text. |
-| `startsAt`, `endsAt` | ISO 8601 in UTC. Convert from the venue's local time; `zonedTimeToIso` in `eventsProvider.js` does this. |
-| `localTime` | Venue-local `HH:MM:SS`, used for the time-of-day taste tag. |
-| `cost` | Lowest price as a number, `0` for free, `null` when the site doesn't say. Never guess `0`. |
-| `category` | One of the ids in `server/src/categoryTags.js`. |
-| `location`, `address` | Venue name and street address. |
-| `latitude`, `longitude` | Required. Events without coordinates never reach the feed. |
-| `imageUrl`, `sourceUrl` | The event's own page for `sourceUrl`. |
-| `ageMin` | `18`, `21`, or `null`. |
-| `genre`, `subgenre` | Optional, for taste tags (`buildTasteTags` in `taste.js`). |
+**Testing it locally:** put `COLLECTOR_TOKEN=<a test value>` in `.env.local`, `npm run dev`, then in the collector folder, with `COLLECTOR_SEND_TOKEN` set to the same value: `npm run send -- --to http://localhost:4000/api --file events.json`.
 
-### Open questions to settle while building it
+### Still open
 
-- **Duplicates across sources.** Deduplication only compares events in the same batch. Ticketmaster syncs and collector pushes arrive separately, so an event both list under slightly different names or times becomes two cards. Incoming events need to be checked against stored events at the same venue and time.
-- **Which source wins.** An upsert replaces every field, including `provider`. If a collector push overwrites a Ticketmaster event, Ticketmaster's cancellation cleanup (`vanishedEvents.js`, Ticketmaster only) stops covering it. Merging with the stored row (as `mergePair` does) avoids this.
-- **Removing cancelled events.** The collector needs its own way to remove events a site stops listing, since the Ticketmaster cleanup won't touch them.
-- **Sample events.** Any stored `evt_` event near the user counts as real, so once the collector covers an area, the sample events stop showing there.
+- **Duplicates across sources.** Deduplication only compares events in the same batch. A show both Ticketmaster and the collector list becomes two cards until incoming events are matched against stored events at the same place and time.
+- **Saved events that are cancelled.** A cancelled collector event someone liked stays in their My Events (nothing swiped on is deleted).
