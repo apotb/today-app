@@ -23,21 +23,42 @@ const localMidnight = (ms: number) => {
   return d.getTime()
 }
 
-/** "Today · 7:30 PM", "Tomorrow · 7:30 PM", "Yesterday · 7:30 PM", else "Fri, Dec 11 · 7:30 PM". */
-export const formatEventWhen = (iso: string, nowMs = Date.now()) => {
+/** "Today", "Tomorrow", "Yesterday", else "Fri, Dec 11". */
+export const formatEventDay = (iso: string, nowMs = Date.now()) => {
   const start = new Date(iso).getTime()
   // Rounded, so a daylight-saving day (23 or 25 hours) still counts as one day.
   const days = Math.round((localMidnight(start) - localMidnight(nowMs)) / DAY_MS)
-  const day =
-    days === 0
-      ? 'Today'
-      : days === 1
-        ? 'Tomorrow'
-        : days === -1
-          ? 'Yesterday'
-          : new Date(start).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })
-  return `${day} · ${formatTime12h(iso)}`
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Tomorrow'
+  if (days === -1) return 'Yesterday'
+  return new Date(start).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })
 }
+
+/** "Today · 7:30 PM", "Tomorrow · 7:30 PM", "Yesterday · 7:30 PM", else "Fri, Dec 11 · 7:30 PM". */
+export const formatEventWhen = (iso: string, nowMs = Date.now()) =>
+  `${formatEventDay(iso, nowMs)} · ${formatTime12h(iso)}`
+
+/**
+ * When line for an event with several showings: the range of days, then the time
+ * if every showing starts at the same time of day, else "Varying times".
+ * "Today – Tomorrow · 7:30 PM", "Tue, Dec 8 – Thu, Dec 10 · Varying times".
+ * One showing reads the same as formatEventWhen.
+ */
+export const formatShowingsWhen = (startIsos: string[], nowMs = Date.now()) => {
+  if (startIsos.length === 0) return ''
+  const sorted = [...startIsos].sort((a, b) => new Date(a).getTime() - new Date(b).getTime())
+  const first = formatEventDay(sorted[0], nowMs)
+  const last = formatEventDay(sorted[sorted.length - 1], nowMs)
+  const days = first === last ? first : `${first} – ${last}`
+  const times = new Set(sorted.map(formatTime12h))
+  return `${days} · ${times.size === 1 ? formatTime12h(sorted[0]) : 'Varying times'}`
+}
+
+/** The when line for a card: one showing or several. */
+export const formatCardWhen = (event: { starts_at: string; showings?: { starts_at: string }[] }) =>
+  event.showings && event.showings.length > 1
+    ? formatShowingsWhen(event.showings.map((showing) => showing.starts_at))
+    : formatEventWhen(event.starts_at)
 
 /** "Skully's Music Diner · $26". An unlisted price is left off rather than spelled out. */
 export const formatVenueAndPrice = (location: string, cost: number | null | undefined) =>

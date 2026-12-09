@@ -9,6 +9,7 @@ import { CATEGORY_TAGS } from './categoryTags.js'
 import { haversineMiles, toMiles } from './geo.js'
 import { findVanishedEventIds } from './vanishedEvents.js'
 import { buildEventIcs } from './calendarIcs.js'
+import { mixInExploration, stableRandom } from './feedOrder.js'
 import {
   adjustTasteScores,
   attendanceTasteDelta,
@@ -35,20 +36,31 @@ app.use((req, res, next) => {
 // src/types/models.ts on the frontend).
 const categories = Object.keys(CATEGORY_TAGS)
 
+// An empty list means "no preference": the feed starts random and learns from swipes.
 const preferenceSchema = z.object({
   sessionId: z.string().min(1),
-  categories: z.array(z.enum(categories)).min(1),
+  categories: z.array(z.enum(categories)),
 })
+
+/** Feed boost for an event in a category the user picked during onboarding. */
+const PREFERENCE_BONUS = 100
 
 const resetAccountSchema = z.object({
   sessionId: z.string().min(1),
 })
 
-const interactionSchema = z.object({
-  sessionId: z.string().min(1),
-  eventId: z.string().min(1),
-  action: z.enum(['like', 'dislike']),
-})
+// One swipe. `eventIds` covers several showings of the same event at once (the
+// showings a user picked when liking it); `eventId` is a single event.
+const interactionSchema = z
+  .object({
+    sessionId: z.string().min(1),
+    eventId: z.string().min(1).optional(),
+    eventIds: z.array(z.string().min(1)).min(1).max(50).optional(),
+    action: z.enum(['like', 'dislike']),
+  })
+  .refine((body) => body.eventId || body.eventIds, { message: 'eventId or eventIds is required' })
+
+const swipedEventIds = (parsed) => Array.from(new Set(parsed.eventIds ?? [parsed.eventId]))
 
 const attendanceSchema = z.object({
   sessionId: z.string().min(1),
@@ -189,7 +201,12 @@ app.get('/api/preferences/:sessionId', async (req, res, next) => {
       `SELECT category, weight FROM user_preferences WHERE session_id = ? ORDER BY weight DESC`,
       [sessionId],
     )
-    res.json({ preferences: prefs.map((p) => p.category) })
+    const finished = await get('SELECT 1 AS done FROM user_onboarding WHERE session_id = ?', [sessionId])
+    res.json({
+      preferences: prefs.map((p) => p.category),
+      // Sessions from before the onboarding table only have their categories to go on.
+      onboarded: Boolean(finished) || prefs.length > 0,
+    })
   } catch (error) {
     next(error)
   }
@@ -199,16 +216,15 @@ app.post('/api/preferences', async (req, res, next) => {
   try {
     const parsed = preferenceSchema.parse(req.body)
     await run('DELETE FROM user_preferences WHERE session_id = ?', [parsed.sessionId])
-    const n = parsed.categories.length
-    for (let i = 0; i < n; i += 1) {
-      const category = parsed.categories[i]
-      const weight = n - i
+    // Every picked category counts the same; the order they were tapped in means nothing.
+    for (const category of new Set(parsed.categories)) {
       await run(
         `INSERT INTO user_preferences (session_id, category, weight, updated_at)
-         VALUES (?, ?, ?, CURRENT_TIMESTAMP)`,
-        [parsed.sessionId, category, weight],
+         VALUES (?, ?, 1, CURRENT_TIMESTAMP)`,
+        [parsed.sessionId, category],
       )
     }
+    await run('INSERT OR IGNORE INTO user_onboarding (session_id) VALUES (?)', [parsed.sessionId])
     res.status(201).json({ success: true })
   } catch (error) {
     next(error)
@@ -220,6 +236,7 @@ app.post('/api/account/reset', async (req, res, next) => {
     const parsed = resetAccountSchema.parse(req.body)
     const { sessionId } = parsed
     await run('DELETE FROM user_preferences WHERE session_id = ?', [sessionId])
+    await run('DELETE FROM user_onboarding WHERE session_id = ?', [sessionId])
     await run('DELETE FROM user_interactions WHERE session_id = ?', [sessionId])
     await run('DELETE FROM user_event_attendance WHERE session_id = ?', [sessionId])
     await run('DELETE FROM user_tag_scores WHERE session_id = ?', [sessionId])
@@ -272,13 +289,20 @@ app.post('/api/attendance', async (req, res, next) => {
 app.post('/api/interactions', async (req, res, next) => {
   try {
     const parsed = interactionSchema.parse(req.body)
-    const result = await run(
-      `INSERT OR IGNORE INTO user_interactions (session_id, event_id, action)
-       VALUES (?, ?, ?)`,
-      [parsed.sessionId, parsed.eventId, parsed.action],
-    )
-    if (result.changes > 0) {
-      const event = await get('SELECT tags FROM events WHERE id = ?', [parsed.eventId])
+    const ids = swipedEventIds(parsed)
+    let changes = 0
+    for (const id of ids) {
+      const result = await run(
+        `INSERT OR IGNORE INTO user_interactions (session_id, event_id, action)
+         VALUES (?, ?, ?)`,
+        [parsed.sessionId, id, parsed.action],
+      )
+      changes += result.changes
+    }
+    // Showings of one event share their tags, so a swipe counts once however many
+    // showings it covers.
+    if (changes > 0) {
+      const event = await get('SELECT tags FROM events WHERE id = ?', [ids[0]])
       await adjustTasteScores(
         parsed.sessionId,
         parseTags(event?.tags),
@@ -295,19 +319,24 @@ app.post('/api/interactions', async (req, res, next) => {
 app.post('/api/interactions/undo', async (req, res, next) => {
   try {
     const parsed = interactionSchema.parse(req.body)
-    const result = await run(
-      `DELETE FROM user_interactions WHERE session_id = ? AND event_id = ? AND action = ?`,
-      [parsed.sessionId, parsed.eventId, parsed.action],
-    )
-    if (result.changes > 0) {
-      const event = await get('SELECT tags FROM events WHERE id = ?', [parsed.eventId])
+    const ids = swipedEventIds(parsed)
+    let removed = 0
+    for (const id of ids) {
+      const result = await run(
+        `DELETE FROM user_interactions WHERE session_id = ? AND event_id = ? AND action = ?`,
+        [parsed.sessionId, id, parsed.action],
+      )
+      removed += result.changes
+    }
+    if (removed > 0) {
+      const event = await get('SELECT tags FROM events WHERE id = ?', [ids[0]])
       await adjustTasteScores(
         parsed.sessionId,
         parseTags(event?.tags),
         -swipeTasteDelta(parsed.action),
       )
     }
-    res.json({ success: true, removed: result.changes })
+    res.json({ success: true, removed })
   } catch (error) {
     next(error)
   }
@@ -466,6 +495,8 @@ app.get('/api/events/discover', async (req, res, next) => {
     // still has events on a server that has been running for days.
     if (!areaHasRealEvents) await refreshSampleEvents()
 
+    // Leave out events this user swiped on, and the other showings of those events
+    // (same series within 3 days, so next week's run of a weekly event still shows).
     const events = await all(
       `SELECT e.*
        FROM events e
@@ -473,9 +504,17 @@ app.get('/api/events/discover', async (req, res, next) => {
          AND (e.id LIKE 'evt_%' OR e.id LIKE 'seed-%')
          AND NOT EXISTS (
            SELECT 1 FROM user_interactions ui
+           JOIN events x ON x.id = ui.event_id
            WHERE ui.session_id = ?
-             AND ui.event_id = e.id
              AND ui.action IN ('like', 'dislike')
+             AND (
+               x.id = e.id
+               OR (
+                 e.series_key IS NOT NULL
+                 AND x.series_key = e.series_key
+                 AND ABS(julianday(x.starts_at) - julianday(e.starts_at)) < 3
+               )
+             )
          )`,
       [from, to, sessionId],
     )
@@ -484,15 +523,16 @@ app.get('/api/events/discover', async (req, res, next) => {
       'SELECT category, weight FROM user_preferences WHERE session_id = ?',
       [sessionId],
     )
-    const prefMap = new Map(prefs.map((p) => [p.category, p.weight]))
+    const pickedCategories = new Set(prefs.map((p) => p.category))
 
     const tagRows = await all('SELECT tag, score FROM user_tag_scores WHERE session_id = ?', [
       sessionId,
     ])
     const userTagScores = new Map(tagRows.map((r) => [r.tag, r.score]))
 
+    // Several saved showings of one event count as one like.
     const historical = await all(
-      `SELECT e.category, ui.action, COUNT(*) as count
+      `SELECT e.category, ui.action, COUNT(DISTINCT COALESCE(e.series_key, e.id)) as count
        FROM user_interactions ui
        JOIN events e ON e.id = ui.event_id
        WHERE ui.session_id = ?
@@ -527,44 +567,36 @@ app.get('/api/events/discover', async (req, res, next) => {
       event.id.startsWith('seed-') ? !areaHasRealEvents : isNearUser(event),
     )
 
+    const dayKey = new Date().toISOString().slice(0, 10)
     const enriched = nearby.map((event) => {
       let tagScreeningScore = 0
       for (const tag of tasteSignals(event.tags)) {
         tagScreeningScore += userTagScores.get(tag) ?? 0
       }
 
-      const prefWeight = prefMap.get(event.category) ?? 0
+      // Onboarding picks are a head start, not a wall: a few swipes can outweigh them.
+      const prefBonus = pickedCategories.has(event.category) ? PREFERENCE_BONUS : 0
       const behaviorScore = scoreByCategory.get(event.category) ?? 0
 
       const distanceMiles = haversineMiles(userLat, userLon, event.latitude, event.longitude)
-      const preferenceScore = prefWeight * 150 + tagScreeningScore * 22 + behaviorScore * 18
+      const preferenceScore = prefBonus + tagScreeningScore * 22 + behaviorScore * 18
 
       return {
         ...event,
         preferenceScore,
-        prefWeight,
         tagScreeningScore,
         behaviorScore,
         distanceMiles,
-        tieBreak: Math.random(),
+        tieBreak: stableRandom(sessionId, event.id, dayKey),
       }
     })
 
-    enriched.sort((a, b) => {
-      if (b.preferenceScore !== a.preferenceScore) {
-        return b.preferenceScore - a.preferenceScore
-      }
-      const ta = new Date(a.starts_at).getTime()
-      const tb = new Date(b.starts_at).getTime()
-      if (ta !== tb) return ta - tb
-      const da = a.distanceMiles ?? 1e9
-      const db = b.distanceMiles ?? 1e9
-      if (da !== db) return da - db
-      return a.tieBreak - b.tieBreak
-    })
+    // Equal scores (everything, for a new user with no preference) go in a random
+    // order that stays put for the day.
+    enriched.sort((a, b) => b.preferenceScore - a.preferenceScore || a.tieBreak - b.tieBreak)
 
     res.json({
-      events: enriched.map(({ tieBreak, ...rest }) => rest),
+      events: mixInExploration(enriched).map(({ tieBreak, ...rest }) => rest),
     })
   } catch (error) {
     next(error)

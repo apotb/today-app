@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { flushSync } from 'react-dom'
 import { motion, useAnimation, useMotionValue, useTransform, type PanInfo } from 'framer-motion'
 import type { EventItem } from '../types/models'
-import { formatEventWhen, formatVenueAndPrice } from '../lib/format'
+import { formatCardWhen, formatVenueAndPrice } from '../lib/format'
 import type { ExpandOrigin } from './EventExpandPage'
 import { AgeCornerBadge } from './AgeCornerBadge'
 import { celebrateFirstLike } from '../lib/confetti'
@@ -25,6 +25,8 @@ type Props = {
   playIntro?: boolean
   /** Called only when the intro sequence finishes. Unmounting mid-sequence does not call this. */
   onIntroComplete?: () => void
+  /** While nothing is happening on screen, bounce the card now and then to hint at swipe-up. */
+  teaseIdle?: boolean
 }
 
 const SWIPE_THRESHOLD = 120
@@ -49,6 +51,22 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const nudgeSpring = { type: 'spring' as const, stiffness: 320, damping: 22 }
 const nudgeReturn = { duration: 0.28, ease: 'easeOut' as const }
 
+/** Idle bounce: after this long with no taps, keys, or scrolling, and again every this long. */
+const TEASE_EVERY_MS = 5000
+/**
+ * Two small hops up (there's more above), then two left and two right (swipe either
+ * way), with a pause between directions. The side hops stay under the 20px where the
+ * swipe stamps start to show.
+ */
+const twoHops = { duration: 1.1, times: [0, 0.25, 0.5, 0.72, 1], ease: 'easeInOut' as const }
+const teaseSteps = [
+  { y: [0, -18, 0, -8, 0], transition: twoHops },
+  { x: [0, -14, 0, -7, 0], transition: twoHops },
+  { x: [0, 14, 0, 7, 0], transition: twoHops },
+]
+/** Pause between the up, left, and right hops. */
+const TEASE_STEP_GAP_MS = 450
+
 export function SwipeCard({
   event,
   onSwipe,
@@ -59,6 +77,7 @@ export function SwipeCard({
   detailsOpen,
   playIntro = false,
   onIntroComplete,
+  teaseIdle = false,
 }: Props) {
   const articleRef = useRef<HTMLElement>(null)
   // The axis a drag locked onto: sideways swipes stay level, and swipe-up stays straight.
@@ -147,24 +166,75 @@ export function SwipeCard({
     }
   }, [playIntro, imageReady, controls, x, y])
 
+  // Idle tease. Any tap, key, or scroll stops a bounce in progress and restarts the wait,
+  // so a bounce never fights a drag or a swipe.
+  const canTease = teaseIdle && imageReady && !introActive && !animating && !detailsOpen && !concealed
+  useEffect(() => {
+    if (!canTease || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let bouncing = false
+    let cancelled = false
+    // Bumped to abandon a bounce partway through its steps.
+    let run = 0
+    const schedule = (ms: number) => {
+      clearTimeout(timer)
+      timer = setTimeout(() => void bounce(), ms)
+    }
+    const bounce = async () => {
+      const id = ++run
+      bouncing = true
+      for (const [i, step] of teaseSteps.entries()) {
+        if (i > 0) await wait(TEASE_STEP_GAP_MS)
+        if (id !== run) return
+        await controls.start(step)
+        if (id !== run) return
+      }
+      bouncing = false
+      if (!cancelled) schedule(TEASE_EVERY_MS)
+    }
+    const stopBounce = () => {
+      run += 1
+      if (bouncing) {
+        controls.stop()
+        bouncing = false
+        x.set(0)
+        y.set(0)
+      }
+    }
+    const onActivity = () => {
+      stopBounce()
+      schedule(TEASE_EVERY_MS)
+    }
+    const activity = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const
+    for (const type of activity) window.addEventListener(type, onActivity, { capture: true, passive: true })
+    schedule(TEASE_EVERY_MS)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      for (const type of activity) window.removeEventListener(type, onActivity, { capture: true })
+      stopBounce()
+    }
+  }, [canTease, controls, x, y])
+
   const triggerSwipe = useCallback(
     async (direction: 'left' | 'right') => {
       if (animating || !imageReady || introActive) return
       setAnimating(true)
       const targetX = direction === 'right' ? 420 : -420
       const targetRotate = direction === 'right' ? 14 : -14
-      if (direction === 'right') {
-        // Only the first like: a wide cone from most of the card's right edge (where it
-        // sits at rest), up and across it.
-        const rect = articleRef.current?.getBoundingClientRect()
-        if (rect) {
-          celebrateFirstLike(rect.right - x.get(), rect.top - y.get() + rect.height * 0.55, {
-            aimDeg: -150,
-            spreadDeg: 95,
-            originHeight: rect.height * 0.7,
-          })
-        }
+      // Only the first like: a wide cone from most of the card's right edge (where it sits
+      // at rest), up and across it. An event with several showings waits until the user
+      // picks them, so cancelling the picker doesn't use up the celebration.
+      let celebrate: (() => void) | null = null
+      const rect = direction === 'right' ? articleRef.current?.getBoundingClientRect() : null
+      if (rect) {
+        const originX = rect.right - x.get()
+        const originY = rect.top - y.get() + rect.height * 0.55
+        celebrate = () =>
+          celebrateFirstLike(originX, originY, { aimDeg: -150, spreadDeg: 95, originHeight: rect.height * 0.7 })
       }
+      const asksForShowings = (event.showings?.length ?? 0) > 1
+      if (celebrate && !asksForShowings) celebrate()
       try {
         await controls.start({
           x: targetX,
@@ -174,6 +244,7 @@ export function SwipeCard({
           transition: { duration: 0.22, ease: 'easeOut' },
         })
         await onSwipe(direction)
+        if (celebrate && asksForShowings) celebrate()
         // Do not reset motion state here: parent replaces this card by key — resetting snaps the
         // OLD event/image back visible for a frame before unmount (the “flash” users saw).
       } catch {
@@ -190,7 +261,7 @@ export function SwipeCard({
         setAnimating(false)
       }
     },
-    [animating, imageReady, introActive, onSwipe, controls, x, y],
+    [animating, imageReady, introActive, onSwipe, controls, x, y, event.showings],
   )
 
   const openDetails = useCallback(() => {
@@ -383,7 +454,7 @@ export function SwipeCard({
           <AgeCornerBadge ageMin={event.age_min} />
         </div>
         <div className="card-body" style={{ opacity: imageReady ? 1 : 0 }}>
-          <p className="card-when">{formatEventWhen(event.starts_at)}</p>
+          <p className="card-when">{formatCardWhen(event)}</p>
           <h2 className="card-title">{event.title}</h2>
           <p className="card-where">{formatVenueAndPrice(event.location, event.cost)}</p>
           <EventBadges event={event} />
